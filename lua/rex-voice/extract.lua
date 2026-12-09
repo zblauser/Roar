@@ -11,9 +11,10 @@
 local here = (...):match("^(.*)%.[^.]+$")
 local function need(name) return require(here and (here .. "." .. name) or name) end
 
+local util = need("util")
+
 local M = {}
 
-local TERMINAL = "com.superlogical.terminal"
 local BULLET = "\226\143\186"   -- ⏺
 local RESULT = "\226\142\191"   -- ⎿
 local PROMPT_GLYPH = "\226\157\175" -- ❯
@@ -37,10 +38,8 @@ local function starts_with(s, prefix)
 end
 
 -- Read the whole pane as plain text. block_id may be nil (current block).
-function M.pane_text(block_id)
-  local args = { format = "text", trim = true, unwrap = true }
-  if block_id then args.block_id = block_id end
-  local r, err = rex.block.call(TERMINAL, "format", args)
+function M.pane_text(block_id, session)
+  local r, err = util.block_call("format", block_id, session, { format = "text", trim = true, unwrap = true })
   if not r then return nil, err end
   local text = r.text or r.content or r.data or ""
   -- Large panes come back in pieces; fetch the rest.
@@ -48,7 +47,7 @@ function M.pane_text(block_id)
   local guard = 0
   while id and guard < 64 do
     guard = guard + 1
-    local more = rex.block.call(TERMINAL, "blob_read", { id = id, offset = #text, block_id = block_id })
+    local more = util.block_call("blob_read", block_id, session, { id = id, offset = #text })
     if not more then break end
     local chunk = more.text or more.data or ""
     if chunk == "" then break end
@@ -58,18 +57,14 @@ function M.pane_text(block_id)
   return text
 end
 
-function M.pane_rows(block_id)
-  local args = {}
-  if block_id then args.block_id = block_id end
-  local r = rex.block.call(TERMINAL, "size", args)
+function M.pane_rows(block_id, session)
+  local r = util.block_call("size", block_id, session)
   if r then return r.rows or (r.size and r.size.rows) end
   return nil
 end
 
-function M.runs_claude(block_id)
-  local args = {}
-  if block_id then args.block_id = block_id end
-  local r = rex.block.call(TERMINAL, "process", args)
+function M.runs_claude(block_id, session)
+  local r = util.block_call("process", block_id, session)
   if not r then return false end
   local blob = rex.json.encode(r) or ""
   return blob:find("claude") ~= nil
@@ -200,13 +195,14 @@ function M.extract(mode, block_id, opts)
     rex.log("debug", "rex-voice: no transcript, reading the screen (" .. tostring(source) .. ")")
   end
 
-  local text, err = M.pane_text(block_id)
+  local session = opts.session
+  local text, err = M.pane_text(block_id, session)
   if not text then return nil, mode, err end
   if mode == "auto" or mode == "reply" then
-    mode = M.runs_claude(block_id) and "claude" or "last"
+    mode = M.runs_claude(block_id, session) and "claude" or "last"
   end
   if mode == "screen" then
-    return M.screen(text, M.pane_rows(block_id)), mode
+    return M.screen(text, M.pane_rows(block_id, session)), mode
   elseif mode == "last" then
     return M.last(text, opts.prompt_patterns), mode
   elseif mode == "claude" then

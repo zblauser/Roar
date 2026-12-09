@@ -15,18 +15,10 @@ local util = require(here and (here .. ".util") or "util")
 
 local M = { adapters = {} }
 
-local TERMINAL = "com.superlogical.terminal"
 local TAIL_BYTES = 2 * 1024 * 1024 -- how much of a transcript to scan
 
 local home = util.home
-
-local function read_file(path)
-  local f = io.open(path, "r")
-  if not f then return nil end
-  local s = f:read("*a")
-  f:close()
-  return s
-end
+local read_file = util.read
 
 -- The last `bytes` of a file, split into whole lines (oldest first).
 local function tail_lines(path, bytes)
@@ -43,10 +35,8 @@ local function tail_lines(path, bytes)
   return lines
 end
 
-function M.foreground(block_id)
-  local args = {}
-  if block_id then args.block_id = block_id end
-  local r = rex.block.call(TERMINAL, "process", args)
+function M.foreground(block_id, session)
+  local r = util.block_call("process", block_id, session)
   return r and r.foreground
 end
 
@@ -66,7 +56,7 @@ function claude.detect(proc)
 end
 
 local function claude_dir(opts)
-  return (opts and opts.claude_dir) or (home() .. "/.claude")
+  return (opts and opts.claude_dir) or os.getenv("CLAUDE_CONFIG_DIR") or (home() .. "/.claude")
 end
 
 -- "busy" while Claude works on a turn, "idle" when it's waiting for you.
@@ -234,8 +224,8 @@ M.adapters[#M.adapters + 1] = claude
 
 -- --------------------------------------------------------------------------
 
-local function adapter_for(block_id)
-  local proc = M.foreground(block_id)
+local function adapter_for(block_id, session)
+  local proc = M.foreground(block_id, session)
   if not proc then return nil, nil, "no foreground process" end
   for _, a in ipairs(M.adapters) do
     if a.detect(proc) then return a, proc end
@@ -257,14 +247,13 @@ function M.mark_heard(key, uuid)
   if not key or not uuid then return end
   local m = load_markers()
   m[key] = uuid
-  local f = io.open(markers_path(), "w")
-  if f then f:write(rex.json.encode(m)); f:close() end
+  util.write(markers_path(), rex.json.encode(m))
 end
 
 -- Returns markdown text, the adapter name, and a marker to pass to
 -- mark_heard once it has been queued; or nil and a reason.
 function M.reply(block_id, opts)
-  local a, proc, err = adapter_for(block_id)
+  local a, proc, err = adapter_for(block_id, opts and opts.session)
   if not a then return nil, err end
   local text, sid, turn = a.reply(proc, opts)
   if not text then return nil, a.name .. ": " .. tostring(sid) end
@@ -274,7 +263,7 @@ end
 -- Replies not heard yet, oldest first, as { prompt, text } tables, plus a
 -- marker for the newest; or nil and a reason.
 function M.unread(block_id, opts)
-  local a, proc, err = adapter_for(block_id)
+  local a, proc, err = adapter_for(block_id, opts and opts.session)
   if not a then return nil, err end
   if not a.unread then return nil, a.name .. ": no unread support" end
   local markers = load_markers()
@@ -291,8 +280,8 @@ function M.unread(block_id, opts)
   return out, a.name, { key = key, uuid = newest and newest.last }
 end
 
-function M.detect(block_id)
-  local proc = M.foreground(block_id)
+function M.detect(block_id, session)
+  local proc = M.foreground(block_id, session)
   if not proc then return nil end
   for _, a in ipairs(M.adapters) do
     if a.detect(proc) then return a.name end
@@ -304,7 +293,7 @@ end
 -- What the agent in a pane is doing ("busy", "idle"), for auto-read; nil when
 -- the agent doesn't say.
 function M.status(block_id, opts)
-  local a, proc = adapter_for(block_id)
+  local a, proc = adapter_for(block_id, opts and opts.session)
   if not a or not a.status then return nil end
   return a.status(proc, opts)
 end

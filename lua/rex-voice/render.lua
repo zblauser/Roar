@@ -105,7 +105,7 @@ $s.Speak([IO.File]::ReadAllText($file))
 
 local function ps1()
   local path = util.state_dir() .. "/speak.ps1"
-  if util.read(path) ~= PS1 then util.write(path, PS1) end
+  if util.windows and util.read(path) ~= PS1 then util.write(path, PS1) end
   return path
 end
 

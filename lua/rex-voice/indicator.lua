@@ -11,6 +11,9 @@
 --   ind_session, ind_block   which pane
 --   ind_base                 its own label, JSON-escaped
 
+local here = (...):match("^(.*)%.[^.]+$")
+local util = require(here and (here .. ".util") or "util")
+
 local M = {}
 
 local PLAY = "\226\150\182"   -- ▶
@@ -19,21 +22,6 @@ local DOT = "\194\183"        -- ·
 M.PLAY, M.PAUSE, M.DOT = PLAY, PAUSE, DOT
 
 M.enabled = true
-
-local function read(path)
-  local f = io.open(path, "r")
-  if not f then return nil end
-  local s = f:read("*a")
-  f:close()
-  return s
-end
-
-local function write(path, s)
-  local f = io.open(path, "w")
-  if not f then return end
-  f:write(s)
-  f:close()
-end
 
 -- A label with our prefix taken off, in case an earlier reading left one.
 function M.base(label)
@@ -81,10 +69,10 @@ local function set_label(session_id, block_id, label)
 end
 
 local function target(dir)
-  local block = read(dir .. "/ind_block")
+  local block = util.read(dir .. "/ind_block")
   if not block or block == "" then return nil end
-  local base = rex.json.decode('"' .. (read(dir .. "/ind_base") or "") .. '"') or ""
-  return read(dir .. "/ind_session"), block, base
+  local base = rex.json.decode('"' .. (util.read(dir .. "/ind_base") or "") .. '"') or ""
+  return util.read(dir .. "/ind_session"), block, base
 end
 
 -- Give the pane its own label back and forget it.
@@ -105,9 +93,9 @@ function M.attach(dir, block_id, session_id)
   local ok, session, label = pcall(find_block, block_id, session_id)
   if not ok or not session then return end
   local escaped = rex.json.encode(M.base(label)):sub(2, -2)
-  write(dir .. "/ind_session", session)
-  write(dir .. "/ind_block", block_id)
-  write(dir .. "/ind_base", escaped)
+  util.write(dir .. "/ind_session", session)
+  util.write(dir .. "/ind_block", block_id)
+  util.write(dir .. "/ind_base", escaped)
 end
 
 -- Show `state` ("playing" or "paused") at section pos of n.

@@ -17,23 +17,35 @@ local agents = require("agents")
 
 local state = util.state_dir()
 local settings = util.read_json(state .. "/settings.json") or {}
+local token = rex.args and rex.args.token
 local last = {}
+local sessions = {}
 
 local function tick()
+  -- A newer watcher took over: leave it to that one.
+  if token and util.read(state .. "/watch.token") ~= token then rex.stop(0); return end
   util.beat(state .. "/watch.alive")
   local auto = util.read_json(state .. "/auto.json") or {}
   local blocks = auto.blocks or {}
   if next(blocks) == nil then
     os.remove(state .. "/watch.alive")
+    os.remove(state .. "/watch.token")
     rex.stop(0)
+    return
   end
-  for block_id in pairs(blocks) do
-    local ok, status = pcall(agents.status, block_id, settings)
+  for block_id, session in pairs(blocks) do
+    -- auto.json names each pane's session; older files only say `true`.
+    if type(session) ~= "string" then
+      session = sessions[block_id] or util.session_of(block_id)
+      sessions[block_id] = session
+    end
+    local opts = { claude_dir = settings.claude_dir, session = session }
+    local ok, status = pcall(agents.status, block_id, opts)
     if not ok then status = nil end
     local before = last[block_id]
     last[block_id] = status
     if before == "busy" and status == "idle" then
-      local _, err = rex.invoke("voice_unread", { block = block_id, append = true, quiet = true })
+      local _, err = rex.invoke("voice_unread", { block = block_id, session = session, append = true, quiet = true })
       if err then rex.log("warn", "rex-voice watch: " .. tostring(err)) end
     end
   end

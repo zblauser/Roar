@@ -120,6 +120,38 @@ function M.alive(path, within)
   return t ~= nil and os.time() - t <= (within or 3)
 end
 
+-- Call a method on a terminal pane. Naming the pane's session lets this
+-- reach panes in any session; a background script must attach to the
+-- session before it may, so on that error attach once and retry.
+local TERMINAL = "com.superlogical.terminal"
+function M.block_call(method, block_id, session_id, args)
+  args = args or {}
+  if block_id then args.block_id = block_id end
+  if session_id then args.session_id = session_id end
+  local r, err = rex.block.call(TERMINAL, method, args)
+  if not r and session_id and tostring(err):find("not attached", 1, true) then
+    rex.call("session.attach", { session_id = session_id })
+    r, err = rex.block.call(TERMINAL, method, args)
+  end
+  return r, err
+end
+
+-- The session a pane belongs to, by asking every session for its panes.
+function M.session_of(block_id)
+  local r = rex.call("session.list", {})
+  for _, s in ipairs((r and r.sessions) or {}) do
+    local blocks = rex.call("session.list_blocks", { session_id = s.session_id })
+    if not blocks then
+      rex.call("session.attach", { session_id = s.session_id })
+      blocks = rex.call("session.list_blocks", { session_id = s.session_id })
+    end
+    for _, b in ipairs((blocks and blocks.blocks) or {}) do
+      if b.block_id == block_id then return s.session_id end
+    end
+  end
+  return nil
+end
+
 -- Is a program on PATH?
 function M.has(cmd)
   local r

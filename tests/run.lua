@@ -3,7 +3,7 @@
 
 local src = debug.getinfo(1, "S").source:gsub("^@", "")
 local root = src:match("^(.*)/tests/[^/]+$") or "."
-package.path = root .. "/?.lua;" .. package.path
+package.path = root .. "/lua/rex-voice/?.lua;" .. package.path
 
 local clean = require("clean")
 local extract = require("extract")

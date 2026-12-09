@@ -13,6 +13,9 @@
 --   alive                "<gen> <time>", rewritten by the player as it runs
 --   speak.json           the engine command player.lua runs per section
 --   key                  identifies what's queued, to resume the same reading
+--   block                the pane the queue was read from
+--   paused               present while paused, so play resumes and new
+--                        replies wait instead of starting
 
 local here = (...):match("^(.*)%.[^.]+$")
 local function need(name) return require(here and (here .. "." .. name) or name) end
@@ -74,6 +77,7 @@ local function start(settings)
     after_kill = engine.after_kill,
   })
   local g = bump(d)
+  os.remove(d .. "/paused")
   util.write(d .. "/alive", g .. " " .. os.time()) -- claim it before it starts
   local h, serr = util.spawn("player.lua")
   if not h then return nil, serr end
@@ -85,8 +89,21 @@ function M.pause()
   local d = M.dir()
   if not alive(d) then return false end
   bump(d)
+  util.write(d .. "/paused", "1")
   indicator.show(d, "paused", math.min(pos(d), count(d)), count(d))
   return true
+end
+
+-- Paused partway through a reading of `block`'s pane?
+function M.paused(block)
+  local d = M.dir()
+  if not util.exists(d .. "/paused") or pos(d) > count(d) then return false end
+  return (util.read(d .. "/block") or "") == (block or "")
+end
+
+-- Pick up a paused reading at the section it stopped in.
+function M.resume(settings)
+  return start(settings)
 end
 
 -- Stop and forget the queue.
@@ -97,6 +114,8 @@ function M.stop()
   for i = 1, count(d) do os.remove(M.section_path(d, i)) end
   os.remove(d .. "/pos")
   os.remove(d .. "/key")
+  os.remove(d .. "/block")
+  os.remove(d .. "/paused")
 end
 
 -- Replace the queue with `sections` and play from the top. When `key`
@@ -109,6 +128,7 @@ function M.play(sections, settings, key, where)
   end
   M.stop()
   if where then indicator.attach(d, where.block, where.session) end
+  if where and where.block then util.write(d .. "/block", where.block) end
   for i, s in ipairs(sections) do util.write(M.section_path(d, i), s) end
   util.write(d .. "/pos", "1")
   if key then util.write(d .. "/key", key) end
@@ -116,16 +136,22 @@ function M.play(sections, settings, key, where)
 end
 
 -- Add sections after whatever is queued; start if nothing is playing.
+-- While paused they just join the queue, to be heard on resume.
 function M.append(sections, settings, where)
   local d = M.dir()
   local n = count(d)
-  if not alive(d) and pos(d) > n then
+  local paused = util.exists(d .. "/paused")
+  if not alive(d) and not paused and pos(d) > n then
     -- Finished queue: start fresh so old sections don't replay.
     return M.play(sections, settings, nil, where)
   end
   for i, s in ipairs(sections) do util.write(M.section_path(d, n + i), s) end
   if not util.read(d .. "/pos") then util.write(d .. "/pos", tostring(n + 1)) end
   os.remove(d .. "/key")
+  if paused then
+    indicator.show(d, "paused", math.min(pos(d), count(d)), count(d))
+    return true
+  end
   if not alive(d) then return start(settings) end
   return true
 end
