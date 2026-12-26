@@ -16,12 +16,28 @@
 --   after_kill                       optional command to run after killing
 --                                    argv early (to silence a daemon)
 --   to_file(file, out, settings)     command that writes an audio file, or nil
+--   ext                              the kind of file it writes for the page on
+--                                    a phone; nil = wav
 --   voices(locale)                   list of picker items { id, title, ... }
+--   outputs()                        optional: the audio outputs speech can
+--                                    be sent to, as picker items; with it,
+--                                    argv honors settings.device
+--   hush(device, seconds)            optional: command that plays silence to
+--                                    an output, to keep it open
+--   by_file(device)                  optional: true for an output that argv can't
+--                                    speak into, or doesn't let go of; nil is the
+--                                    system's own output. There to_file makes a file
+--                                    of each section, of the kind `sound`, and
+--   play(file, device)               is the command that plays it
+--   clips(settings)                  optional: what clips.lua needs to make these files
+--                                    ahead of time, nil if it can't
 --
 -- Add another engine to M.engines and name it in the `renderer` setting.
 
 local here = (...):match("^(.*)%.[^.]+$")
-local util = require(here and (here .. ".util") or "util")
+local function need(name) return require(here and (here .. "." .. name) or name) end
+local util = need("util")
+local audio = need("audio")
 
 local M = { engines = {} }
 
@@ -36,25 +52,69 @@ end
 
 -- macOS -------------------------------------------------------------------
 
-local macos = { name = "macos" }
+local macos = { name = "macos", ext = "m4a", sound = "aiff" }
 
 function macos.available() return util.mac end
 
-local function say(settings)
+local function say(settings, play)
   local argv = { "say" }
   if settings.voice and settings.voice ~= "" then add(argv, "-v", settings.voice) end
   if settings.rate then add(argv, "-r", tostring(settings.rate)) end
+  -- An output device only means something when speaking, not saving a file.
+  if play and settings.device and settings.device ~= "" then add(argv, "-a", settings.device) end
   return argv
 end
 
 function macos.argv(file, settings)
-  return add(say(settings), "-f", file)
+  return add(say(settings, true), "-f", file)
 end
 
 function macos.to_file(file, out, settings)
   local argv = add(say(settings), "-f", file, "-o", out)
   if out:find("%.m4a$") then add(argv, "--data-format=aac") end
   return argv
+end
+
+-- `say -a '?'` prints one output per line, "<id> <name>", on stderr. The
+-- ids change from one run to the next, so outputs are kept by name.
+function M.parse_outputs(text)
+  local list, seen = {}, {}
+  for line in ((text or "") .. "\n"):gmatch("(.-)\n") do
+    local name = line:match("^%s*%d+%s+(.-)%s*$")
+    if name and name ~= "" and not seen[name] then
+      seen[name] = true
+      list[#list + 1] = { id = name, title = name }
+    end
+  end
+  return list
+end
+
+-- `say` knows only the outputs the system plays its own sounds on, and Rex Speaker isn't
+-- one of those.
+function macos.outputs()
+  local r = rex.exec({ "say", "-a", "?" })
+  local list = M.parse_outputs(r and ((r.stderr or "") .. "\n" .. (r.stdout or "")) or "")
+  if util.exists(audio.DRIVER) and not M.find_output(list, audio.SPEAKER_DEVICE) then
+    list[#list + 1] = { id = audio.SPEAKER_DEVICE, title = audio.SPEAKER_DEVICE }
+  end
+  return list
+end
+
+-- The system's output can be Rex Speaker too. And `say` sometimes left its output open when it
+-- was done, once for each section, until the Mac was restarted; play.js closes it.
+local function system(device) return not device or device == "" end
+function macos.by_file(device) return system(device) or device == audio.SPEAKER_DEVICE end
+
+local function play(device, ...)
+  return { "osascript", "-l", "JavaScript", util.root() .. "/play.js", system(device) and "default" or audio.SPEAKER_ID, ... }
+end
+function macos.play(file, device) return play(device, file) end
+
+function macos.clips(settings) return { voice = settings.voice ~= "" and settings.voice or nil, rate = settings.rate } end
+
+function macos.hush(device, seconds)
+  if macos.by_file(device) then return play(device, "-", tostring(seconds)) end
+  return { "say", "-a", device, "[[slnc " .. seconds * 1000 .. "]]" }
 end
 
 -- `say -v '?'` prints: Name<spaces>locale<spaces># sample sentence
@@ -199,6 +259,29 @@ function M.engine(settings)
     if e.available() then picked = e; return e end
   end
   return nil, "no speech engine found; on Linux install espeak-ng or speech-dispatcher"
+end
+
+-- `device` names an output in `list` the way `say -a` takes one: the
+-- whole name or its start.
+function M.find_output(list, device)
+  for _, o in ipairs(list or {}) do
+    if o.title == device or o.title:sub(1, #device) == device then return o end
+  end
+  return nil
+end
+
+-- The settings to speak with: an output device that isn't connected (the
+-- headset is unplugged, say) is dropped, so speech falls back to the system
+-- output instead of failing.
+function M.usable(engine, settings)
+  local device = settings.device
+  if not device or device == "" or not engine.outputs then return settings end
+  if M.find_output(engine.outputs(), device) then return settings end
+  util.log("warn", "output " .. device .. " isn't connected; using the system output")
+  local s = {}
+  for k, v in pairs(settings) do s[k] = v end
+  s.device = nil
+  return s
 end
 
 -- Write `text` to a file and render it to `out` (waits until done).

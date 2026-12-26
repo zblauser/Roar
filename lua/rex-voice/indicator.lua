@@ -19,16 +19,27 @@ local M = {}
 local PLAY = "\226\150\182"   -- ▶
 local PAUSE = "\226\143\184"  -- ⏸
 local DOT = "\194\183"        -- ·
-M.PLAY, M.PAUSE, M.DOT = PLAY, PAUSE, DOT
+local MIC = "\240\159\142\153\239\184\143" -- 🎙️
+local PEN = "\226\156\142"  -- ✎
+M.PLAY, M.PAUSE, M.DOT, M.MIC, M.PEN = PLAY, PAUSE, DOT, MIC, PEN
 
 M.enabled = true
 
+local READING = { PLAY .. " %d+/%d+", PAUSE .. " %d+/%d+" }
+local TALKING = { MIC .. " %a+", PEN .. " %a+" }
+
+local function without(label, prefixes)
+  for _, p in ipairs(prefixes) do
+    if label:find("^" .. p .. "$") then return "" end
+    local rest = label:match("^" .. p .. " " .. DOT .. " ?(.*)$")
+    if rest then return rest end
+  end
+  return label
+end
+
 -- A label with our prefix taken off, in case an earlier reading left one.
 function M.base(label)
-  label = label or ""
-  return label:match("^" .. PLAY .. " %d+/%d+ " .. DOT .. " (.*)$")
-      or label:match("^" .. PAUSE .. " %d+/%d+ " .. DOT .. " (.*)$")
-      or label
+  return without(without(label or "", TALKING), READING)
 end
 
 function M.format(state, pos, n, base)
@@ -96,6 +107,37 @@ function M.attach(dir, block_id, session_id)
   util.write(dir .. "/ind_session", session)
   util.write(dir .. "/ind_block", block_id)
   util.write(dir .. "/ind_base", escaped)
+end
+
+-- A passing state, such as "listening", in front of a pane's label. Returns
+-- a function: call it with new text to change the state, or with nothing to
+-- give the pane its label back. The label is also kept in the file `keep`
+-- until then, so M.mend can give it back if the action is cut short.
+function M.note(block_id, session_id, text, keep)
+  local none = function() end
+  if not M.enabled or not block_id then return none end
+  local ok, session, label = pcall(find_block, block_id, session_id)
+  if not ok or not session then return none end
+  local base, before = M.base(label), without(label, TALKING)
+  util.write_json(keep, { session = session, block = block_id, label = before })
+  local function show(t)
+    pcall(set_label, session, block_id, base == "" and t or (t .. " " .. DOT .. " " .. base))
+  end
+  show(text)
+  return function(t)
+    if t then return show(t) end
+    pcall(set_label, session, block_id, before)
+    os.remove(keep)
+  end
+end
+
+-- Give back a label that M.note kept, when whoever took it is gone.
+function M.mend(keep)
+  local was = util.read_json(keep)
+  os.remove(keep)
+  if type(was) == "table" and was.block then
+    pcall(set_label, was.session, was.block, was.label or "")
+  end
 end
 
 -- Show `state` ("playing" or "paused") at section pos of n.

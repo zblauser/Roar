@@ -1,12 +1,14 @@
 -- rex-voice/extract.lua
--- Pick which part of a pane's text to read.
+-- Pick what to read of a pane.
 --
 -- Modes:
---   screen  the visible rows
---   last    output since the previous shell prompt
---   claude  Claude Code's latest reply (prose only, no tool calls)
+--   auto    an agent's reply, from its own transcript; in other panes, last
+--   last    output since the previous shell prompt, or the visible rows while a
+--           program with more than that is running
+--   screen  the visible rows, but an agent's reply whole when its end is among them
 --   all     everything, scrollback included (capped by clean.max_chars)
---   auto    claude when the pane runs Claude Code, otherwise last
+--
+-- Reading Claude Code's screen is for when its transcript can't be read.
 
 local here = (...):match("^(.*)%.[^.]+$")
 local function need(name) return require(here and (here .. "." .. name) or name) end
@@ -37,24 +39,21 @@ local function starts_with(s, prefix)
   return s:sub(1, #prefix) == prefix
 end
 
--- Read the whole pane as plain text. block_id may be nil (current block).
-function M.pane_text(block_id, session)
-  local r, err = util.block_call("format", block_id, session, { format = "text", trim = true, unwrap = true })
+-- A pane's text, or only what's on its screen. Of a pane with a lot of it, the last
+-- part: Rex refuses to send more than a megabyte at once.
+local MOST = 900000
+function M.pane_text(block_id, session, screen)
+  local r, err = util.block_call("format", block_id, session, { format = "text", trim = true, unwrap = true,
+    max_bytes = MOST, area = screen and { from = { tag = "active", x = 0, y = 0 } } or nil })
   if not r then return nil, err end
-  local text = r.text or r.content or r.data or ""
-  -- Large panes come back in pieces; fetch the rest.
-  local id = r.id
-  local guard = 0
-  while id and guard < 64 do
-    guard = guard + 1
-    local more = util.block_call("blob_read", block_id, session, { id = id, offset = #text })
-    if not more then break end
-    local chunk = more.text or more.data or ""
-    if chunk == "" then break end
-    text = text .. chunk
-    if more.eof or more.done then break end
-  end
-  return text
+  if not r.id then return r.content or "" end
+  local text, at = "", math.max(0, (r.total or 0) - MOST)
+  repeat
+    local more = util.block_call("blob_read", block_id, session, { id = r.id, offset = at, max_bytes = MOST })
+    local data = more and more.data or ""
+    text, at = text .. data, at + #data
+  until data == "" or more.eof
+  return (text:gsub("^[^\n]*\n", "", 1)) -- it may start in the middle of a line
 end
 
 function M.pane_rows(block_id, session)
@@ -70,12 +69,6 @@ function M.runs_claude(block_id, session)
   return blob:find("claude") ~= nil
 end
 
--- Last `rows` lines: what is on screen when the pane is scrolled to the end.
-function M.screen(text, rows)
-  local t = lines_of(text)
-  rows = rows or 40
-  return join(t, math.max(1, #t - rows + 1), #t)
-end
 
 -- Default prompt shapes: zsh/bash ($ % #), starship/p10k (❯), plain (>).
 M.prompt_patterns = {
@@ -94,22 +87,34 @@ local function is_prompt(line, patterns)
 end
 
 -- Output between the last two prompts. The final prompt is usually the empty
--- one the cursor sits on, so the reply is the block above it.
+-- one the cursor sits on, so the output is the block above it. nil when there's no
+-- prompt that it knows. The second value is true once the command has ended.
 function M.last(text, patterns)
   patterns = patterns or M.prompt_patterns
   local t = lines_of(text)
-  local stop = #t + 1
-  if #t > 0 and is_prompt(t[#t], patterns) then stop = #t end
-  local start = 1
+  local ended = #t > 0 and is_prompt(t[#t], patterns)
+  local stop, start = ended and #t or #t + 1, ended and 1 or nil
   for i = stop - 1, 1, -1 do
     if is_prompt(t[i], patterns) then start = i + 1; break end
   end
-  if start >= stop then return "" end
-  return join(t, start, stop - 1)
+  if not start then return nil end
+  return join(t, start, stop - 1), ended
 end
 
 local function is_box_line(line)
   return line:find("^%s*" .. BOX) ~= nil
+end
+
+-- The last line above an agent's input box, which starts at the last border with a prompt
+-- under it, such as "> ". It may have a side as well.
+local function above_input(t)
+  for i = #t, 2, -1 do
+    local line = t[i]:gsub("^%s*\226\148\130", ""):gsub("^%s+", "")
+    if is_box_line(t[i - 1]) and (starts_with(line, PROMPT_GLYPH) or starts_with(line, "\226\128\186") or line:find("^>%s*") and i > #t - 12) then
+      return i - 2
+    end
+  end
+  return #t
 end
 
 local function is_tool_call(line)
@@ -122,15 +127,7 @@ end
 -- With whole_turn = true, every prose block of the turn.
 function M.claude(text, whole_turn)
   local t = lines_of(text)
-
-  -- The input box starts at the last top border above the ❯ line.
-  local bottom = #t
-  for i = #t, 1, -1 do
-    if starts_with(t[i], PROMPT_GLYPH) and i > 1 and is_box_line(t[i - 1]) then
-      bottom = i - 2
-      break
-    end
-  end
+  local bottom = above_input(t)
 
   -- The turn starts after the user's last message (a line starting with ❯ or >).
   local top = 1
@@ -181,36 +178,68 @@ function M.claude(text, whole_turn)
   return table.concat(out, "\n\n")
 end
 
--- Returns the chosen text, the mode actually used, an error, the kind of
--- text ("markdown" from an agent transcript, or "screen"), and for agent
--- replies a marker to record once the reply has been heard.
+-- An agent's screen without its input box and what's under it.
+function M.above_input(text)
+  local t = lines_of(text)
+  return join(t, 1, above_input(t))
+end
+
+-- Is the end of a message on the screen? Told by its letters and digits, since the
+-- screen wraps and decorates it. Not when there's a list to pick from under it, such
+-- as Claude Code asking for permission: then that's what to read.
+function M.shows(screen, message)
+  if ("\n" .. screen):find("\n%s*" .. PROMPT_GLYPH .. " +%d+%. ") then return false end
+  local function bare(s) return (s:gsub("%[([^%]]+)%]%b()", "%1"):gsub("[^%w]", "")) end
+  local tail = bare(message or ""):sub(-40)
+  return #tail >= 8 and bare(screen):find(tail, 1, true) ~= nil
+end
+
+-- What to read: { texts = { ... }, start = the one to begin with, mode = how it was
+-- found, markdown = true for an agent's own words, prompt = what you had asked it, turn =
+-- which of its replies it is, marker = what to record once it has been heard }, or nil and
+-- why not. The texts before `start` were heard already.
 function M.extract(mode, block_id, opts)
   opts = opts or {}
+  local session = opts.session
 
-  -- An agent's own transcript beats the screen whenever there is one.
-  if mode == "auto" or mode == "reply" or mode == "claude" then
-    local agents = need("agents")
-    local reply, source, marker = agents.reply(block_id, opts)
-    if reply then return reply, "reply:" .. source, nil, "markdown", marker end
-    rex.log("debug", "rex-voice: no transcript, reading the screen (" .. tostring(source) .. ")")
+  local own
+  if mode ~= "all" then
+    local reply, agent, marker = need("agents").reply(block_id, opts)
+    if reply then
+      own = { texts = reply.texts, start = reply.start, prompt = reply.prompt, turn = reply.turn, mode = "reply:" .. agent, markdown = true,
+        marker = marker }
+      if mode ~= "screen" then return own end
+    elseif opts.turn then
+      return nil, agent
+    else
+      rex.log("debug", "rex-voice: no transcript, reading the screen (" .. tostring(agent) .. ")")
+    end
   end
 
-  local session = opts.session
-  local text, err = M.pane_text(block_id, session)
-  if not text then return nil, mode, err end
-  if mode == "auto" or mode == "reply" then
-    mode = M.runs_claude(block_id, session) and "claude" or "last"
+  local claude = own ~= nil or M.runs_claude(block_id, session)
+  if mode == "auto" or mode == "reply" then mode = claude and "claude" or "last" end
+  local text, err
+  if mode ~= "screen" then
+    text, err = M.pane_text(block_id, session)
+    if not text then return nil, err end
+    if mode == "claude" then
+      text = M.claude(text, opts.notes == true)
+    elseif mode == "last" then
+      local output, ended = M.last(text, opts.prompt_patterns)
+      -- A program that still runs, such as another agent, may have printed for hours.
+      local rows = M.pane_rows(block_id, session) or 40
+      if output and (ended or select(2, output:gsub("\n", "")) < rows) then text = output else mode = "screen" end
+    else
+      mode = "all"
+    end
   end
   if mode == "screen" then
-    return M.screen(text, M.pane_rows(block_id, session)), mode
-  elseif mode == "last" then
-    return M.last(text, opts.prompt_patterns), mode
-  elseif mode == "claude" then
-    return M.claude(text, opts.whole_turn), mode
-  elseif mode == "turn" then
-    return M.claude(text, true), "claude"
+    text, err = M.pane_text(block_id, session, true)
+    if not text then return nil, err end
+    text = M.above_input(text)
+    if own and M.shows(text, own.texts[#own.texts]) then return own end
   end
-  return text, "all"
+  return { texts = { text }, start = 1, mode = mode }
 end
 
 return M

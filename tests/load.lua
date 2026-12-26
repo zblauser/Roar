@@ -5,4 +5,4 @@ local src = debug.getinfo(1, "S").source:gsub("^@", "")
 local root = src:match("^(.*)/tests/[^/]+$") or "."
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
 
-require("rex-voice").setup { keys = false }
+require("rex-voice").setup { keys = false, commands = "all" }

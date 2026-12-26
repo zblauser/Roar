@@ -2,7 +2,7 @@
 --
 -- Started in the background as `rex do watch.lua` while any pane has
 -- auto-read on, and exits by itself when none does. Every second and a half
--- it asks the agent in each auto-read pane what it's doing; when one goes
+-- it looks at what the agent in each auto-read pane is doing; when one goes
 -- from busy to idle, it runs voice_unread for that pane, which queues the
 -- new reply after whatever is playing.
 --
@@ -18,8 +18,43 @@ local agents = require("agents")
 local state = util.state_dir()
 local settings = util.read_json(state .. "/settings.json") or {}
 local token = rex.args and rex.args.token
-local last = {}
-local sessions = {}
+-- claude_dir from setup{} arrives as an argument; the palette's is in settings.json.
+local claude_dir = (rex.args and rex.args.claude_dir) or settings.claude_dir
+local opts = { claude_dir = claude_dir }
+
+-- Rex writes every call to its log, so a pane's program is asked for only now
+-- and then. In between, the agent's own files say whether it's busy.
+local WITH_AGENT, WITHOUT = 60, 10 -- seconds from one time to the next
+local panes = {} -- [block] = { session =, proc =, asked =, gone =, last = }
+
+local function forget(block_id)
+  panes[block_id] = nil
+  local auto = util.read_json(state .. "/auto.json") or {}
+  if auto.blocks and auto.blocks[block_id] then
+    auto.blocks[block_id] = nil
+    util.write_json(state .. "/auto.json", auto)
+  end
+end
+
+-- "busy", "idle" or nil for the agent in a pane. `saved` is what auto.json has
+-- for it: its session, or just `true` in older files.
+local function status_of(block_id, p, saved)
+  local status = agents.status(p.proc, opts)
+  if os.time() - p.asked < (status and WITH_AGENT or WITHOUT) then return status end
+  p.asked = os.time()
+  p.session = p.session or (type(saved) == "string" and saved) or util.session_of(block_id)
+  local proc, err
+  if p.session then proc, err = agents.foreground(block_id, p.session) end
+  if not p.session or tostring(err):find("status=404", 1, true) then
+    p.session = util.session_of(block_id) -- moved to another session, or closed
+    p.gone = p.session and 0 or p.gone + 1
+    if p.gone >= 3 then forget(block_id) end
+    return nil
+  end
+  if proc and p.proc and proc.pid ~= p.proc.pid then p.last = nil end
+  p.proc, p.gone = proc, 0
+  return agents.status(proc, opts)
+end
 
 local function tick()
   -- A newer watcher took over: leave it to that one.
@@ -33,33 +68,24 @@ local function tick()
     rex.stop(0)
     return
   end
-  for block_id, session in pairs(blocks) do
-    -- auto.json names each pane's session; older files only say `true`.
-    if type(session) ~= "string" then
-      session = sessions[block_id] or util.session_of(block_id)
-      sessions[block_id] = session
-    end
-    local opts = { claude_dir = settings.claude_dir, session = session }
-    local ok, status = pcall(agents.status, block_id, opts)
-    if not ok then status = nil end
-    local before = last[block_id]
-    last[block_id] = status
-    if before == "busy" and status == "idle" then
-      local _, err = rex.invoke("voice_unread", { block = block_id, session = session, append = true, quiet = true })
-      if err then rex.log("warn", "rex-voice watch: " .. tostring(err)) end
+  for block_id, saved in pairs(blocks) do
+    local p = panes[block_id] or { asked = 0, gone = 0 }
+    panes[block_id] = p
+    local ok, status = pcall(status_of, block_id, p, saved)
+    if ok and status then
+      local before = p.last
+      p.last = status
+      if before == "busy" and status == "idle" then
+        local _, err = rex.invoke(util.order("voice_unread", { block = block_id, session = p.session, append = true, quiet = true }))
+        if err then util.log("warn", "auto-read: " .. tostring(err)) end
+      end
     end
   end
 end
 
--- Forget panes that close.
-rex.on("block_closed", function(_, ev)
-  local auto = util.read_json(state .. "/auto.json") or {}
-  if auto.blocks and auto.blocks[ev.block_id] then
-    auto.blocks[ev.block_id] = nil
-    util.write_json(state .. "/auto.json", auto)
-  end
-  last[ev.block_id] = nil
-end)
+-- Forget panes that close. One that closed while no watcher ran is found out by
+-- status_of.
+rex.on("block_closed", function(_, ev) forget(ev.block_id) end)
 
 tick()
 rex.every(1.5, tick)
