@@ -6,7 +6,7 @@ local M = {}
 
 -- The scripts in the background carry this, so that after an update new ones take
 -- over from those that still run the old code.
-M.VERSION = "0.2.0"
+M.VERSION = "0.2.1"
 
 M.windows = package.config:sub(1, 1) == "\\" or os.getenv("OS") == "Windows_NT"
 

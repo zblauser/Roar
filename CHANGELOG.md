@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.2.1] - 2026-12-27
+
+- iPhone and iPad with Rex Speaker: Play right after you come back to Rex waits for the phone, which connects its sound by itself within a few seconds. Before, another pane covered yours meanwhile, and on a slow line that kept the sound from coming back.
+- A way to connect the sound that has stopped working on a device is forgotten, instead of being tried each time you come to the pane.
+- Rex 1.0: an earlier reply you've gone back to right after asking something stays in view when the agent is done.
+
 ## [v0.2.0] - 2026-12-26
 
 **A voice pane**

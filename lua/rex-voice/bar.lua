@@ -349,9 +349,11 @@ local function run(home, session, own, look_of_it)
   local there, loading = {}, {}         -- [device] = how it's connected, and that it loads its terminals: { since =, till = in beats }
 
   -- And the sound of a phone (see connect).
-  local hears                           -- the device that plays Rex Speaker, as Rex tells
+  local hears, talks                    -- the device that plays Rex Speaker, and the one that's the microphone, as Rex tells
   local holds, let_go = {}, {}          -- [other pane here] = the device that has it, and what one had last
   local came                            -- one has just come here: { at = when, straight = from another tab }
+  local in_place                        -- the one that came straight from another tab, until it connects again
+  local joined = {}                     -- [device] = since when it's connected to Rex, in beats
   local joining                         -- since when it's being connected
   local look_who                        -- see how the devices are connected
 
@@ -499,6 +501,13 @@ local function run(home, session, own, look_of_it)
     local straight = same(let_go.by, client) and beats - let_go.at <= 2
     for _, by in pairs(holds) do straight = straight or same(by, client) end
     came = { at = beats, straight = straight }
+    in_place = straight and client or nil
+  end
+  -- For how many seconds it may yet begin to connect by itself, see join.lua. nil is as usual.
+  local function patience()
+    local id = hands(true).id
+    if same(in_place, id) then return 0.4 end -- a second tap on Play still gets here in that time
+    return joined[id or ""] and math.max(join.SOON, 5 - (beats - joined[id]) / 5) or nil
   end
   local function connect()
     if not came or joining then return end
@@ -513,12 +522,12 @@ local function run(home, session, own, look_of_it)
     end
     if not came.soon then
       if same(hears, who.id) then came = nil; return end
-      if waited < 20 then return end
+      if waited < (same(talks, who.id) and 60 or 30) then return end -- it does that by itself, some seconds after its mic
       if not queue.status(0).away then came = nil; return end
     end
     came, joining = nil, beats
     ears.ask("invoke", "voice_read", { connect = true, block = target, session = its_session, at = session, client = who.id,
-      buttons = true, from = here }, function() joining = nil; show() end)
+      buttons = true, from = here, wait = 0 }, function() joining = nil; show() end)
   end
 
   -- A phone has a text field of its own to write in, Rex's, so there it's a button that opens
@@ -656,6 +665,7 @@ local function run(home, session, own, look_of_it)
   -- a text box needs an action started by a command. `done` gets what it says.
   local function act(action, more, done)
     local args = { block = target, session = its_session, at = session, client = device(), buttons = true, from = here }
+    if action == "voice_read" or action == "voice_talk" then args.wait = patience() end
     for k, v in pairs(more or {}) do args[k] = v end
     action, args = util.order(action, args)
     work.ask("invoke", action, args, function(r, err)
@@ -1589,16 +1599,21 @@ local function run(home, session, own, look_of_it)
   end)
   -- Rex before 1.1 has no speaker, and no such event.
   if pcall(rex.on, audio.CHANGED, function(_, ev)
-    if ev.session_id ~= session or ev.flavor ~= "speaker" then return end
-    hears = audio.listener(session, ev.payload)
+    if ev.session_id ~= session then return end
+    local who, was = audio.listener(session, ev.payload), hears
+    if ev.flavor == "speaker" then hears = who else was, talks = talks, who end
+    if not same(who, was) and same(who, in_place) then in_place = nil end
     if same(hears, at.id) then join.has(at.name) end
   end) then
-    hears = audio.listener(session)
+    hears, talks = audio.listener(session), audio.listener(session, nil, audio.MIC)
   end
   for _, b in ipairs((rex.call("session.list_blocks", { session_id = session }) or {}).blocks or {}) do
     if b.block_id ~= here then holds[b.block_id] = b.owner end
   end
-  if own and not before then came = { at = 0, straight = true }; connect() end -- it was opened from another tab
+  if own and not before then -- it was opened from another tab
+    came, in_place = { at = 0, straight = true }, hands(true).id
+    connect()
+  end
   -- Devices come and go. One whose connection drops is "lost" for a minute (see dropped), and any
   -- other loads its terminals when it connects. A Mac is much too fast for that to matter.
   local function far_app(who) return (who.info or {}).kind == "app" and (who.principal or {}).transport ~= "unix" end
@@ -1607,6 +1622,7 @@ local function run(home, session, own, look_of_it)
     if there[who.client_id] == "connected" then
       local since = far_app(who) and M.time(who.connected_at)
       local ago = since and math.max(0, M.now() - since - 1) -- both are in whole seconds
+      joined[who.client_id] = ago and -5 * ago
       if ago and ago < LOADS / 5 then loading[who.client_id] = { since = clock and clock() - ago, till = LOADS } end
       if own then free(who.client_id, (who.info or {}).label) end
     end
@@ -1620,6 +1636,7 @@ local function run(home, session, own, look_of_it)
     there[id] = now
     if was == now or not far_app(who) then return end
     if now ~= "connected" then return show() end
+    joined[id] = beats
     local has = was == "lost" and painted and painted.on == id and painted.whole
     if painted and not has then painted.whole = nil; put(face.CLEAR) end -- at once, before it gets to them
     if own then free(id, who.info.label) end
@@ -1634,7 +1651,7 @@ local function run(home, session, own, look_of_it)
   end
   rex.on("client_left", function(_, ev)
     local id = ev.client_id or (ev.client or {}).client_id or ""
-    there[id], loading[id] = nil, nil
+    there[id], loading[id], joined[id] = nil, nil, nil
     if painted and painted.on == id then show() end
   end)
   -- Rex has no event for a connection that drops, or is back, unless the device had this in view.

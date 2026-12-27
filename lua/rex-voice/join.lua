@@ -1,11 +1,13 @@
 -- rex-voice/join.lua: connects a phone to Rex Speaker and Rex Microphone again.
 --
 -- Rex for iPhone connects to the session's speaker and microphone when a tab comes up on its
--- screen: when you open the app, or tap a tab in the list of your sessions. From one tab
--- straight to another, by Tab Overview or because a new one opens, it lets go of them, and it
--- stays like that until a tab comes up the next time (seen with Rex 1.1.0-preview.4). It also
--- connects when another pane of the same tab comes in view. So these are the ways to have them
--- back, once you want to hear or say something:
+-- screen: when you open the app or come back to it, or tap a tab in the list of your sessions.
+-- That takes it 1 to 3 seconds, up to 10 on a bad line, and the microphone always comes first.
+-- From one tab straight to another, by Tab Overview or because a new one opens, it lets go of
+-- them, and it stays like that until a tab comes up the next time (seen with Rex
+-- 1.1.0-preview.4). It also connects when another pane of the same tab comes in view. So these
+-- are the ways to have them back, once you want to hear or say something, and it isn't about to
+-- connect by itself:
 --
 --   pane   a pane beside yours is in view for half a second. Only the server has to do something
 --   list   to the list of your sessions, and into the tab again. That takes Remote Control, in
@@ -22,6 +24,7 @@ local M = {}
 
 M.LABEL = "rex-voice" -- of the pane beside yours; bar.lua doesn't take it for one of yours
 M.WAYS = { "pane", "list" }
+M.SOON, M.SLOW = 1.5, 6 -- seconds until there's a sign that it connects by itself, and from then on
 
 local function wait(seconds, done)
   local waited = 0
@@ -62,6 +65,22 @@ local SCREEN = [[printf '\033[?25l'; n=0; while [ $n -lt 80 ]; do s=$(stty size)
   n=$((n + 1)); sleep 0.1; done]]
 M.TEXT = "Connecting the sound"
 
+-- Does it connect by itself? Then another pane would only cover yours meanwhile. Without a sign
+-- of it that's waited for as long as `o.wait` says. With its microphone there, the speaker is on
+-- its way. But less than M.SOON says that it came straight from another tab: then it won't, and
+-- a microphone that's still there is about to go. Returns how many seconds it took, or nil.
+local function by_itself(o)
+  local waited, mic = 0, nil -- since when that's there
+  local sign = o.flavor ~= audio.MIC and (o.wait or M.SOON) >= M.SOON
+  while not connected(o) do
+    mic = sign and audio.connected(o.session, audio.MIC) and (mic or waited) or nil
+    if waited >= (mic and mic + M.SLOW or o.wait or M.SOON) then return nil end
+    util.pause(0.2)
+    waited = waited + 0.2
+  end
+  return waited
+end
+
 local ways = {}
 
 function ways.pane(o)
@@ -95,14 +114,21 @@ function ways.list(o)
 end
 
 -- Have a device connect: `o` has the session, its client, the pane it has in view as `block`,
--- its name as `device`, and `flavor` if it's for the microphone. Returns whether it did. A way
--- that failed twice and never worked isn't tried again there, unless it's all there is.
+-- its name as `device`, `flavor` if it's for the microphone, and `wait` when it's known how long
+-- it may take until it begins to connect by itself. Returns whether it did. A way that failed
+-- twice in a row isn't tried again there, unless it's all there is.
 function M.back(o)
+  local took = by_itself(o)
+  if took then
+    if took > 0 then util.log("info", string.format("sound: %s is back by itself, after %.1f s", o.device, took)) end
+    M.has(o.device, o.flavor)
+    return true
+  end
   local known = util.device(o.device)
-  local failed, order = known.failed or {}, {}
-  if known.way then order[1] = known.way end
+  local failed, order, best = known.failed or {}, {}, known.way
+  if best then order[1] = best end
   for _, way in ipairs(M.WAYS) do
-    if way ~= known.way and (failed[way] or 0) < 2 then order[#order + 1] = way end
+    if way ~= best and (failed[way] or 0) < 2 then order[#order + 1] = way end
   end
   for _, way in ipairs(#order > 0 and order or M.WAYS) do
     if connected(o) then return true end
@@ -110,12 +136,14 @@ function M.back(o)
     if not ok then worked, err = false, worked end
     util.log("info", "sound: " .. o.device .. (worked and " is back" or " isn't back") .. " by way of the " .. way .. (err and (": " .. tostring(err)) or ""))
     if worked then
-      util.note_device(o.device, { way = way })
+      failed[way] = nil
+      util.note_device(o.device, { way = way, failed = failed })
       M.has(o.device, o.flavor)
       return true
     end
     failed[way] = (failed[way] or 0) + 1
-    util.note_device(o.device, { failed = failed })
+    if way == best then best = false end -- it isn't what works there, after all
+    util.note_device(o.device, { failed = failed, way = best or false })
   end
   return false
 end

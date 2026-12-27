@@ -679,6 +679,13 @@ answered = true
 check("or it has answered you since you went back", voice.ready("b", {}).ok and queue.sections()[1], "The newest.")
 go_back()
 check("another pane's takes its place", voice.ready("a", {}).ok and queue.sections()[1], "From a.")
+do
+  local time, asked = rex.time, os.date("!%Y-%m-%dT%H:%M:%S.998Z")
+  rex.time = nil -- before Rex 1.1
+  go_back()
+  check("with only whole seconds, what you asked in the same one was before", queue.paused_since() > asked, true)
+  rex.time = time
+end
 vagents.went_on = went_on
 queue.append({ "New." }, on_paper, { block = "b" })
 check("auto-read doesn't wait for what's only ready", queue.sections()[1], "New.")
@@ -784,7 +791,7 @@ do
   end
   local function back(device, flavor)
     on, tried = false, {}
-    return tostring(vjoin.back({ session = "session:x", client = "client:x", device = device, block = "block:x", flavor = flavor })) .. " " .. table.concat(tried, " ")
+    return tostring(vjoin.back({ session = "session:x", client = "client:x", device = device, block = "block:x", flavor = flavor, wait = 0 })) .. " " .. table.concat(tried, " ")
   end
   works = { list = true }
   check("sound: one way after the other", back("phone 1"), "true pane list")
@@ -792,6 +799,9 @@ do
   check("sound: what worked is first the next time", back("phone 1"), "true list")
   works = { pane = true }
   check("sound: and if it doesn't any more, the other", back("phone 1"), "true list pane")
+  works = {}
+  back("phone 1")
+  check("sound: what doesn't work any more isn't what's known to", jutil.device("phone 1").way, false)
   works = {}
   check("sound: no way", back("phone 2") .. ", " .. back("phone 2"), "false pane list, false pane list")
   check("sound: that's not held against it", back("phone 2"), "false pane list")
@@ -801,6 +811,26 @@ do
   vjoin.ways.pane = function() error("oh") end
   vjoin.ways.list = function() on = true; return true end
   check("sound: an error is only that way's", back("phone 4"):match("^%a+"), "true")
+  -- Back in the app it connects by itself: the microphone first, the speaker some seconds later.
+  local clock, pause = 0, jutil.pause
+  jutil.pause = function(s) clock = clock + s end
+  vjoin.ways.pane = function() tried[#tried + 1] = "pane"; on = true; return true end
+  local function alone(mic, speaker, wait, flavor)
+    on, clock, tried = false, 0, {}
+    vaudio.connected = function(_, f) return on or clock > (f == vaudio.MIC and mic or speaker) - 0.01 end
+    local ok = vjoin.back({ session = "session:x", client = "client:x", device = "phone 5", block = "block:x", flavor = flavor, wait = wait })
+    return string.format("%s %.1f %s", tostring(ok), clock, table.concat(tried, " "))
+  end
+  check("sound: there already", alone(0, 0), "true 0.0 ")
+  check("sound: by itself, so nothing is tried", alone(1, 2), "true 2.0 ")
+  check("sound: on a bad line", alone(1, 6), "true 6.0 ")
+  check("sound: it has only just joined", alone(4, 9, 5), "true 9.0 ")
+  check("sound: no sign of that", alone(99, 99), "true 1.6 pane")
+  check("sound: straight from another tab, where its microphone is still on", alone(0, 99, 0.4), "true 0.4 pane")
+  check("sound: it's been waited for already", alone(0, 99, 0), "true 0.0 pane")
+  check("sound: the microphone, and then nothing", alone(1, 99), "true 7.0 pane")
+  check("mic: it doesn't wait for the speaker", alone(1, 99, nil, vaudio.MIC), "true 1.0 ")
+  jutil.pause = pause
   for way, f in pairs(was) do vjoin.ways[way] = f end
   vaudio.connected, jutil.log = connected, log
 end

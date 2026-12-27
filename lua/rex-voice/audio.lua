@@ -65,11 +65,12 @@ function M.connected(session_id, flavor)
 end
 
 -- The device that plays the session's speaker now, by the id of its client, or nil. With `st`,
--- it's from that status, such as the one Rex's event about it brings.
+-- it's from that status, such as the one Rex's event about it brings. With `flavor`, the one
+-- whose microphone it is.
 M.CHANGED = "audio.status_changed"
-function M.listener(session_id, st)
+function M.listener(session_id, st, flavor)
   if not st then
-    local ok, now = pcall(M.status, session_id, M.SPEAKER)
+    local ok, now = pcall(M.status, session_id, flavor or M.SPEAKER)
     st = ok and now or nil
   end
   return M.streaming(st) and tostring(st.source.client_id) or nil

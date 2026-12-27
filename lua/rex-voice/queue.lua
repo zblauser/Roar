@@ -54,9 +54,11 @@ function M.section_path(d, i)
   return string.format("%s/queue/%04d.txt", d, i)
 end
 
--- The time as agents write it in their transcripts, "2026-12-23T16:37:12.345Z", to compare.
+-- The time as agents write it in their transcripts, "2026-12-23T16:37:12.345Z", to compare. Rex
+-- before 1.1 has only whole seconds. There it's the end of this one, or what you asked a moment
+-- before would seem to be newer.
 local function utc()
-  local now = (rex.time or {}).now and rex.time.now() or os.time()
+  local now = (rex.time or {}).now and rex.time.now() or os.time() + 0.9995
   return os.date("!%Y-%m-%dT%H:%M:%S", math.floor(now)) .. string.format(".%03dZ", math.floor(now % 1 * 1000))
 end
 

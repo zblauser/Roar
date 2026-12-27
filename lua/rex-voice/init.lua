@@ -279,10 +279,10 @@ end
 -- something starts to play, so on a Mac play silence until it does; otherwise the first words
 -- would be lost. On Linux, Rex Speaker becomes the output once a device is connected, so there
 -- it has to be already. A phone that lets go of it between tabs is made to take it again, see
--- join.lua; `client` is its id, `on` its name and `pane` the one it has in view. For a script
--- there's none of these.
+-- join.lua; `client` is its id, `on` its name, `pane` the one it has in view, and `wait` for how
+-- long it may still connect by itself. For a script there's none of these.
 local tried = {} -- [device's name] = when all of that didn't help
-local function speaker_open(session_id, device, client, on, pane)
+local function speaker_open(session_id, device, client, on, pane, wait)
   if connected(session_id, 0) then return true end
   local ago = os.time() - (tried[on] or 0)
   if not util.mac or ago < 10 or util.device(on).speaker == "no" then return false end
@@ -292,7 +292,8 @@ local function speaker_open(session_id, device, client, on, pane)
   if on == "" then
     ok = connected(session_id, ago < 1800 and 1 or 4)
   else
-    ok = connected(session_id, 0.4) or pane and join.back({ session = session_id, client = client, device = on, block = pane })
+    ok = pane and join.back({ session = session_id, client = client, device = on, block = pane, wait = wait })
+      or not pane and connected(session_id, join.SOON)
     if not ok and not util.device(on).speaker then util.note_device(on, { speaker = "no" }) end
   end
   tried[on] = not ok and os.time() or nil
@@ -341,7 +342,7 @@ local function playback(ctx, session, auto)
   local where, detail, extra, person = M.route(ctx and ctx.client_id, session, ctx and ctx.window)
   if where == "speaker" then
     local name = person and device_name(ctx) or ""
-    if speaker_open(session, detail, ctx and ctx.client_id, name, person and (ctx.from or ctx.block_id)) then
+    if speaker_open(session, detail, ctx and ctx.client_id, name, person and (ctx.from or ctx.block_id), ctx and ctx.wait) then
       if util.mac then s.device, s.streaming, s.listener = detail, true, session end
     elseif person and util.device(name).speaker == "yes" then
       return s, nil, audio.LET_GO
@@ -623,7 +624,7 @@ end
 function M.connect(ctx, args)
   local session = ctx.at or session_of(ctx, args)
   if audio.connected(session, audio.SPEAKER) then return { ok = true, already = true } end
-  return { ok = join.back({ session = session, client = ctx.client_id, device = device_name(ctx), block = ctx.from or ctx.block_id }) }
+  return { ok = join.back({ session = session, client = ctx.client_id, device = device_name(ctx), block = ctx.from or ctx.block_id, wait = ctx.wait }) }
 end
 
 -- Put a pane's last reply where the page shows it and Play begins, without reading it.
@@ -951,8 +952,8 @@ function M.talk(ctx, args)
   local ok, found = pcall(names, block, s) -- it's recording by now
   if ok then talk.expect(found) end
   if l.where == "rex" and ctx.client_id and not audio.connected(ctx.at or session, audio.MIC) then
-    util.pause(0.4) -- it may connect by itself, now that something listens
-    join.back({ session = ctx.at or session, client = ctx.client_id, device = device_name(ctx), block = ctx.from or ctx.block_id, flavor = audio.MIC })
+    join.back({ session = ctx.at or session, client = ctx.client_id, device = device_name(ctx), block = ctx.from or ctx.block_id,
+      flavor = audio.MIC, wait = ctx.wait })
   end
   if args.buttons then return { ok = true, id = id } end
 
@@ -1386,7 +1387,7 @@ function M.setup(opts)
       if args and args.client then
         -- The buttons run actions for whoever pressed them.
         ctx = { client_id = args.client, session_id = args.session or (ctx and ctx.session_id), at = args.at,
-          block_id = args.block or (ctx and ctx.block_id), buttons = args.buttons, from = args.from, window = args.window }
+          block_id = args.block or (ctx and ctx.block_id), buttons = args.buttons, from = args.from, window = args.window, wait = args.wait }
       elseif args and args.page then
         -- So does the page (page.lua), on the device that shows it.
         ctx = { page = true, session_id = args.session, block_id = args.block }
@@ -1408,7 +1409,7 @@ function M.setup(opts)
       title = title,
       description = description,
       args = { mode = "string?", block = "string?", session = "string?", at = "string?", client = "string?",
-        buttons = "boolean?", from = "string?", page = "boolean?", ready = "boolean?", turn = "string?", window = "boolean?", connect = "boolean?" },
+        buttons = "boolean?", from = "string?", page = "boolean?", ready = "boolean?", turn = "string?", window = "boolean?", connect = "boolean?", wait = "number?" },
       run = function(ctx, args)
         if args and args.connect then return M.connect(ctx, args) end
         return M.read(ctx, (args and args.mode) or mode, args)
@@ -1572,7 +1573,7 @@ function M.setup(opts)
     title = "Voice: Talk",
     description = "Say it, and it's typed into the pane",
     args = { enter = "boolean?", seconds = "number?", keyboard = "boolean?", block = "string?", session = "string?",
-      at = "string?", client = "string?", buttons = "boolean?", from = "string?", page = "boolean?", typing = "boolean?" },
+      at = "string?", client = "string?", buttons = "boolean?", from = "string?", page = "boolean?", typing = "boolean?", wait = "number?" },
     run = function(ctx, args) return M.talk(ctx, args) end,
   }
 
