@@ -2,6 +2,7 @@
 
 local t = ...
 local check, has, lacks = t.check, t.has, t.lacks
+local util = require("roar.util")
 local strip = require("roar.pane.strip")
 local terminal = require("roar.pane.terminal")
 local devices = require("roar.pane.devices")
@@ -211,4 +212,43 @@ do
     end
   end
   check("drawn: no part of a message is an empty list", #things > 2 and empty, 0)
+end
+
+-- Until the first picture is there the pane has only its name. When that takes too long it's text,
+-- from the same conversation, and while nobody looks it isn't late.
+do
+  local put, nothing = {}, function() end
+  local pane = {
+    id = "test", cols = 80, rows = 30, pixels = { w = 1600, h = 1200 }, ticks = 0, settled = true, size = {},
+    target = "block:a", waits = {}, box = require("roar.pane.box").new(), seen = true, wrote_at = 0,
+    put = function(_, ...) put[#put + 1] = table.concat({ ... }) end, roomy = function() return true end,
+    devices = { at = {}, watched = function(self) return self.here end, is_loading = nothing, here = true },
+    buttons = { let_go = nothing }, sound = { offer_window = nothing, covers = nothing },
+    keyboard = { composes = nothing }, reply = { fill = nothing, said = {} },
+    switcher = { look = nothing, beside = nothing, others = {}, name = "contrib" },
+  }
+  pane.conversation = require("roar.pane.conversation").new(pane)
+  pane.conversation.follow = nothing
+  pane.conversation.feed = {
+    v = 1, path = "/a.jsonl", earlier = function() return false end,
+    items = { { kind = "say", n = 1, v = "1", id = "a", text = "Hello there" } },
+  }
+  pane.pictures = require("roar.pane.pictures").new(pane)
+  pane.pictures.draw = function(self) self.begun = self.begun or pane.ticks end -- and it never gets there
+  pane.view = view.new(pane)
+  pane.view.themed_at, pane.view.colors = os.time(), require("roar.pane.cells").colors()
+
+  local function shows(ticks, here)
+    pane.ticks, pane.devices.here, put = ticks, here, {}
+    pane.view.written = {}
+    local fine, why = pcall(pane.view.show, pane.view)
+    local out = table.concat(put)
+    return not fine and why or out:find("Hello there", 1, true) and "text" or out:find("contrib", 1, true) and "name"
+  end
+  if util.mac then
+    check("no picture yet: only the name", shows(1, true), "name")
+    check("no picture for long: the conversation as text", shows(40, true), "text")
+    check("no picture, and nobody looks: only the name", shows(400, false), "name")
+    check("no picture, back again: it isn't late yet", shows(401, true), "name")
+  end
 end

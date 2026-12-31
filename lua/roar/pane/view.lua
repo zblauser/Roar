@@ -130,12 +130,14 @@ end
 -- The pane with room for everything. Returns the rows to write, or nil when it's a picture.
 local function show_board(self, state)
   local pane, pictures = self.pane, self.pane.pictures
+  if not pictures:drawable() then pictures.begun = nil end -- the first one isn't late while nobody looks
   if pictures:drawable() and pictures:draw(state) then return nil end
   if pictures:possible() and not pictures:late() then
     -- It's about to be a picture, or nobody looks. What's in the terminal shows for a moment when
     -- you come back to it, so that's only a name, where the picture has it too.
     return View.quiet(pane.cols, pane.rows, state.name, pane.sound:covers() and join.TEXT)
   end
+  if state.chat and pictures:possible() then pane.conversation:lay(state, true) end -- it was for a picture
   local laid = board.lay(pane.cols, pane.rows, state)
   local field = laid.box
   laid.place = function(x, y) return board.place(field, x, y) end

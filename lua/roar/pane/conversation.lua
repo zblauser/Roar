@@ -89,8 +89,9 @@ function Conversation:size(path)
   return self.sizes[path] or nil
 end
 
--- Lay it out for `state`: things to draw, or rows of text.
-function Conversation:lay(state)
+-- Lay it out for `state`: things to draw, or rows of text when that can't be done or `as_text`
+-- asks for them.
+function Conversation:lay(state, as_text)
   self:follow()
   if not self.feed or #self.feed.items == 0 then return end
   local pane, reply = self.pane, self.pane.reply
@@ -100,7 +101,7 @@ function Conversation:lay(state)
     sizes = function(path) return self:size(path) end,
     texts = sections, ids = sections and (sections == reply.queued and reply.ids or sections.ids) or nil,
   }
-  if not pane.pictures:possible() then
+  if as_text or not pane.pictures:possible() then
     state.chat = self.text:lay(self.feed, math.min(pane.cols - 2, 100), o)
     return
   end
