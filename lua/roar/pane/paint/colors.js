@@ -9,14 +9,11 @@ const rgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.substr(i, 2), 16) / 255)
 const color = ([r, g, b], a = 1) => $.NSColor.colorWithSRGBRedGreenBlueAlpha(r, g, b, a)
 const MIXED = { back: 0, text: 1, dim: 0.58, faint: 0.34, line: 0.13, card: 0.09, press: 0.2, lit: 1 }
 const HALF = 127 / 255, WORDS = ["blue", "yellow"]
-// The 16 of them that a picture gets: all in MIXED, and what's between, for smooth edges.
+// The 16 of them that a picture gets: all in MIXED, and what's between, for smooth edges. One of
+// `two` has them all, since 8 for each half show at the edges of letters.
 const FEW = {
   one: [0, 0.045, 0.09, 0.13, 0.2, 0.27, 0.34, 0.42, 0.5, 0.58, 0.66, 0.74, 0.82, 0.9, 0.95, 1]
     .map((k) => Math.round(k * 255)),
-  two: [
-    ...[0, 0.09, 0.2, 0.34, 0.46, 0.58, 0.8, 1].map((k) => Math.round(k * 127)),
-    ...[0, 0.14, 0.28, 0.42, 0.58, 0.72, 0.86, 1].map((k) => 128 + Math.round(k * 127)),
-  ],
 }
 for (const c of WORDS) FEW[c] = FEW.one
 function colors(t) {
@@ -37,16 +34,24 @@ function colors(t) {
     inks.one[k] = shade(MIXED[k])
     inks.two[k] = shade(k === "lit" ? 1 : MIXED[k] * HALF)
   }
+  const lit = mix(shine, back, blue)
   inks.two.glow = shade(HALF + 1 / 255)
-  inks.two.lit_dim = shade(HALF + MIXED.dim * HALF)
-  inks.full.lit_dim = color(mix(MIXED.dim, mix(shine, back, blue), text))
+  inks.two.lit_dim = shade(HALF + 1 / 255 + MIXED.dim * HALF)
+  inks.full.lit_dim = color(mix(MIXED.dim, lit, text))
   // there's a patch over it
   for (const set of ["one", "two"]) for (const k of Object.keys(inks.full)) inks[set][k] = inks[set][k] || inks[set].dim
+  // The same for what's drawn where it's lit up: see on_glow.
+  inks.two_lit = { ...inks.two }
+  inks.full_lit = { ...inks.full }
+  for (const k of Object.keys(MIXED)) {
+    if (k === "back") continue
+    inks.two_lit[k] = shade(HALF + 1 / 255 + MIXED[k] * HALF)
+    inks.full_lit[k] = color(mix(MIXED[k], lit, text))
+  }
   for (const c of WORDS) {
     inks[c] = Object.fromEntries(Object.keys(inks.full).map((k) => [k, shade(k === "back" ? 0 : 1)]))
   }
   ink = inks.full
-  const lit = mix(shine, back, blue)
   tables = { one: [], two: [], blue: [], yellow: [] }
   for (let i = 0; i < 256; i++) {
     const k = inverse ? 255 - i : i
@@ -75,6 +80,15 @@ function colors(t) {
     }
   }
 }
+
+// The edges of a letter have shades between its color and what's under it. In `two` those are only
+// there within one half. So on what's lit up, `paint` gets the colors of that half.
+function on_glow(paint) {
+  const was = ink
+  ink = ink === inks.two ? inks.two_lit : ink === inks.full ? inks.full_lit : ink
+  try { paint() } finally { ink = was }
+}
+const has_colors = () => ink === inks.full || ink === inks.full_lit
 
 // Often only a small part of the pane is drawn, and what's beside that needn't be.
 let part = null // { x, y, w, h } in the pane's pixels

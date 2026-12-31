@@ -39,7 +39,7 @@ Feed.__index = Feed
 function M.open(path, kind)
   local agent = agents.named(kind)
   if not agent then return nil end
-  return setmetatable({ path = path, new_reader = agent.reader, items = {}, v = 0 }, Feed)
+  return setmetatable({ path = path, new_reader = agent.reader, items = {}, spare = {}, v = 0 }, Feed)
 end
 
 -- Read a piece of the log, whole lines of it, and give `each` what's in it.
@@ -61,12 +61,12 @@ local function piece(self, f, from, to)
   return items, from
 end
 
--- As far back from `to` as it takes for `want` items, beginning with something you said.
-local function further(self, f, to, want)
+-- As far back from `to` as it takes for `want` items, or for any at all once that's `most` bytes.
+local function further(self, f, to, want, most)
   local items, from = {}, to
   for _, bytes in ipairs(M.BACK) do
     items, from = piece(self, f, math.max(0, to - bytes), to)
-    if #items >= want or from == 0 then break end
+    if #items >= want or from == 0 or most and bytes >= most and #items > 0 then break end
   end
   return items, from
 end
@@ -112,7 +112,7 @@ end
 function Feed:read_on(f)
   local size = f:seek("end")
   if self.read and (size < self.read or last_bytes(f, self.read) ~= self.mark) then -- it's another one now
-    self.read, self.items, self.anew = nil, {}, self.v + 1
+    self.read, self.items, self.spare, self.anew = nil, {}, {}, self.v + 1
   end
   if self.read == size then return false end
   local v, first = self.v + 1, not self.read
@@ -141,15 +141,31 @@ function Feed:read_on(f)
 end
 
 -- Is there more before what it has?
-function Feed:earlier() return (self.from or 0) > 0 end
+function Feed:earlier() return (self.from or 0) > 0 or #self.spare > 0 end
 
-function Feed:more(want)
+-- Go back by about `want` items, to something you said if that's near. A piece of the log can have
+-- hundreds, and laying out all of them would take a while, so the others are spare until the next
+-- time. For the same reason `most` is how many bytes to go through at once, if a few items will do.
+function Feed:more(want, most)
+  want = want or M.WANT
   if not self:earlier() then return false end
-  local f = io.open(self.path, "rb")
-  if not f then return false end
-  local items, from = further(self, f, self.from, want or M.WANT)
-  f:close()
-  self.from, self.v = from, self.v + 1
+  if #self.spare == 0 then
+    local f = io.open(self.path, "rb")
+    if not f then return false end
+    self.spare, self.from = further(self, f, self.from, want, most)
+    f:close()
+  end
+  local spare, items = self.spare, {}
+  local begin = math.max(1, #spare - want + 1)
+  for k = begin, math.max(1, begin - want), -1 do
+    if spare[k] and spare[k].kind == "you" then
+      begin = k
+      break
+    end
+  end
+  if begin <= want / 2 then begin = 1 end -- too few to come back for
+  for i = begin, #spare do items[#items + 1], spare[i] = spare[i], nil end
+  self.v = self.v + 1
   for i, item in ipairs(items) do item.n, item.v = self.first - #items + i - 1, self.v end
   self.first = self.first - #items
   for _, item in ipairs(self.items) do items[#items + 1] = item end

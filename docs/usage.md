@@ -15,6 +15,7 @@ Rex can put it anywhere: beside a pane, in another tab, or floating. It wears yo
   being read is lit, and a click on another one skips to it.
 - **Answer.** The box is a text field. Or click the microphone and talk: **✓** leaves the words in the box to go over,
   and **↑** sends them. When an agent asks with a menu, its answers are buttons.
+- **Show.** Paste a picture, or drop one on the pane, and it goes along with your message. The cross takes it out.
 - **Watch.** You see what an agent writes and does while it's still at it, and a reading goes on with what it adds.
 - **Switch.** A wide pane has your agents at the side, a narrow one behind the name at the top.
 - **Tell them apart.** Click the picture beside the name to pick another one: a symbol, or any emoji.

@@ -40,9 +40,9 @@ function M.new(o)
     fails = 0,
 
     last = nil,        -- the scene it has, as JSON, without its items
-    last_items = nil,  -- those
-    items = nil,       -- the things that scroll as they were given last,
-    items_json = nil,  -- and those as JSON
+    items = nil,       -- those: the things that scroll, as they were given last,
+    items_json = nil,  -- as JSON,
+    places = {},       -- and [thing] = where it is in them, from 0
     anew = false,      -- its pictures have to be put in their places once more
     thinned = nil,     -- it's out of view, and the terminal has only what was in it
 
@@ -78,7 +78,8 @@ end
 function Painter:stop()
   if self.proc then self.proc:close_stdin() end
   self.proc, self.busy, self.buffer, self.guesses = nil, nil, "", true
-  self.last, self.last_items, self.likely_sent = nil, nil, nil
+  self.likely_sent = nil
+  self:forget()
 end
 
 function Painter:failed(why)
@@ -142,27 +143,41 @@ function Painter:show(scene)
   if was_thin then self:once_calm() else self:look_ahead() end -- it may be as it was
 end
 
+-- The things that scroll as JSON, or nil when it has them already. Of those it knows from the time
+-- before it only gets the numbers, so one more line in a conversation of a thousand is one line.
+function Painter:news_of(items)
+  if items == self.items then return nil end
+  local out, places, known, moved = {}, {}, 0, #items ~= #(self.items or {})
+  for i, item in ipairs(items) do
+    local at = self.places[item]
+    known = known + (at and 1 or 0)
+    moved = moved or at ~= i - 1
+    out[i], places[item] = at or item, i - 1
+  end
+  local json = moved and rex.json.encode(out) or nil
+  local same = not moved or known == 0 and json == self.items_json
+  self.items, self.places, self.items_json = items, places, known == 0 and json or nil
+  return not same and json or nil
+end
+
 function Painter:send()
   local scene = self.waiting
   self.waiting = nil
-  if scene.items ~= self.items or not self.items_json then
-    self.items, self.items_json = scene.items, rex.json.encode(scene.items)
-  end
   local new = {}
   for k, v in pairs(scene) do new[k] = v end
   new.items = nil
-  local rest = rex.json.encode(new)
-  if self.items_json == self.last_items and rest == self.last and not self.anew then return end
-  if self.items_json ~= self.last_items then new.items = scene.items end
+  local rest, items = rex.json.encode(new), self:news_of(scene.items)
+  if not items and rest == self.last and not self.anew then return end
   new.anew = self.last == nil or nil -- a new one doesn't know what the terminal has
   new.again, self.anew = self.anew or nil, false
-  self.last, self.last_items = rest, self.items_json
+  self.last = rest
   self.busy = { scene = scene, since = os.time() }
-  self.proc:write(rex.json.encode(new) .. "\n")
+  local json = rex.json.encode(new)
+  self.proc:write((items and '{"items":' .. items .. "," .. json:sub(2) or json) .. "\n")
 end
 
 -- The terminal has none of it any more.
-function Painter:forget() self.last, self.last_items = nil, nil end
+function Painter:forget() self.last, self.items, self.items_json, self.places = nil, nil, nil, {} end
 
 -- The terminal has it all, but not in its places.
 function Painter:again() self.anew = true end

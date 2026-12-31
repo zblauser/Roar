@@ -11,8 +11,8 @@ package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.pa
 local util = require("roar.util")
 
 local AREAS = {
-  "clean", "extract", "agents", "chat", "util", "speech", "route", "queue", "window", "talk", "pane", "board", "face",
-  "lines",
+  "clean", "extract", "agents", "chat", "util", "speech", "route", "queue", "window", "talk", "pane",
+  "attached", "board", "face", "lines",
 }
 
 local passed, failures = 0, {}

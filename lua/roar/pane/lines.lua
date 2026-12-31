@@ -149,7 +149,8 @@ function Lines:lay_all(feed, width, o, working)
     end
   end
   for i, s in ipairs(said) do
-    put(lay_one(maker, { kind = "you", text = s.text, n = "said" .. i }, width, { colors = o.colors }).rows, true)
+    local own = { colors = o.colors, sizes = o.sizes }
+    put(lay_one(maker, { kind = "you", text = s.text, n = "said" .. i }, width, own).rows, true)
   end
 
   local newest = items[#items]

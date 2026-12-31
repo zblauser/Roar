@@ -44,9 +44,12 @@ function M.restore(pane)
   if before.target and util.session_of(before.target) then
     pane.target, pane.target_session = before.target, before.session
   end
-  for id, text in pairs(before.drafts or {}) do
-    pane.switcher.drafts[id] = box.new()
-    pane.switcher.drafts[id]:set(text)
+  for id, draft in pairs(before.drafts or {}) do
+    if type(draft) == "string" then draft = { text = draft } end -- as it was until 0.3.0
+    local kept = box.new()
+    kept:set(draft.text or "")
+    for i, path in ipairs(draft.pictures or {}) do kept.pictures[i] = path end
+    pane.switcher.drafts[id] = kept
   end
   pane.box = pane.switcher.drafts[pane.target or ""] or pane.box
   return true
@@ -70,7 +73,7 @@ function M.new(pane)
       local drafts = {}
       pane.switcher.drafts[pane.target] = pane.box
       for id, draft in pairs(pane.switcher.drafts) do
-        if not draft:empty() then drafts[id] = draft:text() end
+        if not draft:empty() then drafts[id] = { text = draft:text(), pictures = draft.pictures } end
       end
       util.write_json(kept_path(pane), {
         target = pane.target, session = pane.target_session, drafts = next(drafts) and drafts or nil,

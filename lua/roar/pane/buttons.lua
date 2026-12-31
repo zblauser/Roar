@@ -7,6 +7,7 @@ local util = require("roar.util")
 local queue = require("roar.speech.queue")
 local talk = require("roar.talk")
 local face = require("roar.pane.face")
+local attached = require("roar.pane.attached")
 
 local CONNECTING = "Connecting the sound"
 
@@ -81,6 +82,7 @@ here["end"] = function(pane) pane.conversation.top = nil end
 function here.copy(pane, to) pane.conversation:copy(to) end
 function here.answer(pane, to) pane.conversation:answer(to) end
 function here.open(pane, to) pane.conversation:toggle(to) end
+function here.unshot(pane, to) table.remove(pane.box.pictures, to) end
 function here.older(pane) pane.conversation:scroll(-1) end
 
 function here.link(pane, to)
@@ -121,7 +123,7 @@ for _, id in ipairs({ "send", "type", "keep", "cancel" }) do
   on[id] = function(self) -- while you talk
     local pane = self.pane
     pane:show()
-    talk.order(id, id == "send" and pane:roomy() and pane.box:text() or nil, pane:roomy() and pane.id or nil)
+    talk.order(id, id == "send" and pane:roomy() and attached.message(pane.box) or nil, pane:roomy() and pane.id or nil)
   end
 end
 

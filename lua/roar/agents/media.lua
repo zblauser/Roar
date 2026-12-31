@@ -89,6 +89,24 @@ function M.measure(path)
   return w and h and w > 0 and h > 0 and { w = w, h = h } or nil
 end
 
+-- A picture that was sent from the voice pane or the window is in the message by its path. Gives what
+-- else there is, and those paths.
+function M.sent(text)
+  local paths = {}
+  text = text:gsub("%s*(%S*/page/uploads/[%w%-]+%.%l+)", function(path)
+    paths[#paths + 1] = path
+    return ""
+  end)
+  return text:match("^%s*(.-)%s*$"), paths
+end
+
+-- What was in the box, and then what you said. A path at its end keeps its line.
+function M.joined(before, said)
+  before = (before or ""):gsub("%s+$", "")
+  if before == "" then return said end
+  return before .. (before:find("/page/uploads/[%w%-]+%.%l+$") and "\n" or " ") .. said
+end
+
 -- Files -------------------------------------------------------------------------------
 
 local function is_file(path)

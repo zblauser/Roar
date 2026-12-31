@@ -245,6 +245,24 @@ do
     local out = table.concat(put)
     return not fine and why or out:find("Hello there", 1, true) and "text" or out:find("contrib", 1, true) and "name"
   end
+  -- Wheel steps that come fast are shown together, but the first one at once.
+  do
+    local after, timers, shown = rex.after, {}, 0
+    rex.after = function(_, f) timers[#timers + 1] = f end
+    local laid, show = pane.view.laid, pane.show
+    pane.view.laid = { chat = true, from = 50, last = 90, view = 20, height = 110 }
+    pane.show = function() shown = shown + 1 end
+    local talk = pane.conversation
+    for _ = 1, 5 do talk:scroll(-3) end
+    local at_once = shown
+    for _ = 1, 4 do
+      local all = timers
+      timers = {}
+      for _, f in ipairs(all) do f() end
+    end
+    check("scroll: at once, and the others together", at_once .. " " .. shown .. " " .. tostring(talk.top), "1 2 35")
+    rex.after, pane.view.laid, pane.show, talk.top = after, laid, show, nil
+  end
   if util.mac then
     check("no picture yet: only the name", shows(1, true), "name")
     check("no picture for long: the conversation as text", shows(40, true), "text")

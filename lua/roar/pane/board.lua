@@ -35,11 +35,12 @@
 --   colors            from cells.colors()
 
 local cells = require("roar.pane.cells")
+local media = require("roar.agents.media")
 
 local M = {}
 
 local PLAY, PAUSE, NEXT, PREV = "▶", "⏸", "⏭", "⏮"
-local DOT, CROSS, CHECK, UP, PEN = "●", "✕", "✓", "↑", "✎"
+local DOT, CROSS, CHECK, UP, PEN, FILE = "●", "✕", "✓", "↑", "✎", "▤"
 local MORE, LESS, SMALL = "▾", "▴", "▼"
 local EDGE, ASK = "▎", "›"
 local THICK, THIN, SIDE = "━", "─", "│"
@@ -78,8 +79,13 @@ local function wrapped(text, width)
   return cells.wrap(cells.characters((text:gsub("%s+$", ""))), width)
 end
 
+local function pictures(n) return FILE .. " " .. n .. (n > 1 and " pictures" or " picture") end
+
 -- What you sent, in at most `most` rows.
 local function yours(text, width, most)
+  local sent
+  text, sent = media.sent(text)
+  if #sent > 0 then text = text .. " " .. pictures(#sent) end
   local lines = wrapped(text:gsub("%s*\n%s*", " "), width)
   local out = {}
   for i = 1, math.min(#lines, most) do out[i] = lines[i].text end
@@ -259,6 +265,12 @@ function Board:typing()
   local edge = focus and c.blue or c.line
   self:put(left, y, edge, "╭" .. THIN:rep(width - 2) .. "╮")
   self:put(left, y + shown + 1, edge, "╰" .. THIN:rep(width - 2) .. "╯")
+  if #box.pictures > 0 then -- a click takes the last one out
+    local label = " " .. pictures(#box.pictures) .. " " .. CROSS .. " "
+    local _, w = cells.characters(label)
+    self:put(left + 2, y, c.blue, label)
+    self:spot("unshot", left + 2, y, w, 1, #box.pictures)
+  end
   local from, to = box:selection()
   if talk then from = nil end
   for i = 1, shown do

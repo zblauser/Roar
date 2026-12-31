@@ -6,6 +6,7 @@
 
 local util = require("roar.util")
 local agents = require("roar.agents")
+local media = require("roar.agents.media")
 local queue = require("roar.speech.queue")
 local clips = require("roar.speech.clips")
 local strip = require("roar.pane.strip")
@@ -46,9 +47,9 @@ function Reply:reset()
   self.answering, self.aim, self.getting = nil, nil, nil
 end
 
--- For comparing what you sent with what's in a log.
+-- For comparing what you sent with what's in a log, where an agent may have the pictures by themselves.
 function Reply.like(s)
-  return ((s or ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):sub(1, 60))
+  return (media.sent((s or ""):gsub("%[Image #%d+%]", "")):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):sub(1, 60))
 end
 
 -- What you sent up to the i-th message has arrived.
@@ -145,7 +146,7 @@ function Reply:talk_ended(t)
   if t.state == "done" and t.kept then
     if mine then pane.box:join(t.text or "") end
   elseif t.state == "done" and t.sent and pane:roomy() then
-    if mine then pane.box:set("") end
+    if mine then pane.box:clear() end
     self:sent(t.said or t.text or "")
   elseif t.state == "failed" and pane:roomy() then
     if t.code == "pane" and (mine or not t.by) then pane.box:join(t.text or "") end

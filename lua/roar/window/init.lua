@@ -19,7 +19,7 @@
 --   asked.json    when each device was told to open the page
 --   clips/        the sections as audio files, in pieces where the voice takes its time
 --   pictures/     those of the conversation, ready to be shown
---   uploads/      pictures you've sent from there
+--   uploads/      pictures you've sent from there, and from the voice pane
 
 local util = require("roar.util")
 
@@ -27,6 +27,23 @@ local M = {}
 
 function M.path(file) return util.state_dir("page") .. "/" .. file end
 local path = M.path
+
+local tidied
+
+-- The folder for the pictures you send. They may still be of use to the agent for a while.
+function M.uploads()
+  local folder = util.mkdir(path("uploads"))
+  if not tidied then
+    tidied = true
+    M.tidy(folder, 30)
+  end
+  return folder
+end
+
+-- Take out the files that are older than so many days.
+function M.tidy(folder, days)
+  rex.exec({ "find", folder, "-type", "f", "-mtime", "+" .. days, "-delete" }, { stdout = false, stderr = false })
+end
 
 function M.perl()
   return util.exists("/usr/bin/perl") and "/usr/bin/perl" or util.which("perl")

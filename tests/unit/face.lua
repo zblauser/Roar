@@ -78,6 +78,8 @@ do
     found[i] = face.place(field, sc, at[1], at[2])
   end
   check("drawn: a click finds its character", table.concat(found, " "), "0 2 3 4 5")
+  local out_of_view = { x = 100, y = 460, lh = 40, first = 1, lines = { { from = 1, to = 3 }, { from = 5, to = 6 } } }
+  check("drawn: and one in a line that isn't in view", type(face.place(out_of_view, sc, 14, 24)), "number")
 
   check("icons: the same place twice is the same one", #face.ICONS > 40 and face.ICONS[1], "")
   check("icons: to pick from", kinds(scene({ picking = { id = "block:x", name = "hako" } })), "note icons")
@@ -276,6 +278,27 @@ do
       rex.exec({ "sleep", "0.05" })
     end
     check("painter: it takes its files with it", files(), 0)
+
+    -- It's told of each thing once.
+    local told = {}
+    painter.proc = { write = function(_, s) told[#told + 1] = s end }
+    local a, b2, c = { kind = "p", text = "a" }, { kind = "p", text = "b" }, { kind = "p", text = "c" }
+    local function tell(items)
+      told = {}
+      painter.waiting = { items = items, cols = 1 }
+      painter:send()
+      return (told[1] or ""):match('"items":(%[.-%]),"') or told[1] and "none" or "nothing"
+    end
+    painter:forget()
+    check("painter: all of them at first", select(2, tell({ a, b2 }):gsub("kind", "")), 2)
+    check("painter: nothing new", tell({ a, b2 }), "nothing")
+    check("painter: only what's new, and where the others were", (tell({ a, b2, c }):gsub("{.-}", "new")), "[0,1,new]")
+    local z = { kind = "p", text = "z" }
+    check("painter: what came before", (tell({ z, a, b2, c }):gsub("{.-}", "new")), "[new,0,1,2]")
+    check("painter: one less", tell({ a, b2, c }), "[1,2,3]")
+    painter:forget()
+    check("painter: all again when it knows none", select(2, tell({ a, b2, c }):gsub("kind", "")), 3)
+    painter.proc = nil
     rex.exec({ "rm", "-r", dir })
   end
 end

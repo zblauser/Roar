@@ -110,9 +110,21 @@ local first = long.items[1]
 check("chat: from something you said", first.kind, "you")
 long:more()
 check("chat: what was before it comes before it", long.items[1].n < first.n and long.items[1].kind, "you")
-while long:earlier() do long:more() end
+local most = 0
+while long:earlier() do
+  local had = #long.items
+  long:more()
+  most = math.max(most, #long.items - had)
+end
+check("chat: a few at a time", most > 0 and most <= 3 * chat.WANT, true)
 check("chat: up to the beginning", long.items[1].text, "Show me <b>it</b>")
 check("chat: with nothing missing", #long.items, 6 + 1800)
+local bits = chat.open(path, "claude")
+bits:update()
+while bits:earlier() do bits:more(nil, 64 * 1024) end
+local same = #bits.items == #long.items
+for i, item in ipairs(bits.items) do same = same and item.n == long.items[i].n and item.text == long.items[i].text end
+check("chat: nor with a little of the log at a time", same, true)
 -- another conversation in the same file
 f = io.open(path, "wb"); f:close()
 row("user", "Anew")
