@@ -8,7 +8,7 @@ const makes = {
     const e = el("div", "turn")
     const own = [] // what was sent from here is in the message by its path
     const text = item.text.replace(
-      /\s*\S*\/page\/uploads\/([\w-]+\.(?:jpg|png))/g, (_, name) => { own.push(name); return "" }
+      /\s*\S*\/page\/uploads\/([\w-]+\.(?:jpg|png|gif))/g, (_, name) => { own.push(name); return "" }
     ).trim()
     const pics = listed_(item.pictures).map(p => thumb("picture/" + p.id, p.w, p.h, true))
     if (!pics.length) for (const name of own) pics.push(thumb("sent/" + name, 0, 0, true))

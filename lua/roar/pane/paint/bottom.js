@@ -3,10 +3,16 @@
 // From the top down that's a line, the field (or the words you say), and the buttons. On a computer
 // the buttons come before the field, and the microphone is in that.
 
-// The text in the field, in lines, with where each character is, for the cursor.
+// The text in the field, in lines, and where each character of one is, for the cursor. Asking macOS
+// for a place takes a while, so what's known of the last text is kept, and lines out of view have none.
+let last_typed = {}
 function typed(width) {
-  const text = S.text || "", size = 16 * u
-  const chars = Array.from(text)
+  const text = S.text || "", size = 16 * u, key = [width, size, text].join("|")
+  if (last_typed.key === key) return last_typed
+  const chars = Array.from(text), starts = [] // of each in `text`, where an emoji takes more than one
+  let long = 0
+  for (const c of chars) { starts.push(long); long += c.length }
+  starts.push(long)
   const store = $.NSTextStorage.new
   store.mutableString.setString(text + "\u200b")
   store.setAttributesRange(look_of(size, {}), $.NSMakeRange(0, text.length + 1))
@@ -16,27 +22,43 @@ function typed(width) {
   manager.addTextContainer(room)
   store.addLayoutManager(manager)
   manager.ensureLayoutForTextContainer(room)
-  const lines = []
-  let at = 0
-  for (let i = 0; i <= chars.length; i++) {
-    const g = manager.glyphIndexForCharacterAtIndex(at)
-    const r = manager.lineFragmentRectForGlyphAtIndexEffectiveRange(g, null)
-    const x = manager.locationForGlyphAtIndex(g).x
-    let l = lines[lines.length - 1]
-    if (!l || l.y !== r.origin.y) lines.push(l = { y: r.origin.y, h: r.size.height, from: i + 1, to: i, x: [] })
-    l.x.push(Math.round(x))
-    if (i < chars.length && chars[i] !== "\n") l.to = i + 1
-    at += i < chars.length ? chars[i].length : 0
+  const lines = [], glyphs = Number(manager.numberOfGlyphs)
+  for (let g = 0, i = 0; g < glyphs && i <= chars.length;) {
+    const range = Ref(), { size: { height } } = manager.lineFragmentRectForGlyphAtIndexEffectiveRange(g, range)
+    const { location, length } = manager.characterRangeForGlyphRangeActualGlyphRange(range[0], null)
+    const from = i, end = Number(location) + Number(length)
+    while (i <= chars.length && starts[i] < end) i++
+    const all = i - from // with the line break, or the one after the text
+    const to = i > chars.length || chars[i - 1] === "\n" ? i - 1 : i
+    lines.push({ h: height, from: from + 1, to, all, words: chars.slice(from, i).join("") })
+    g = Number(range[0].location) + Number(range[0].length)
   }
-  return { lines, chars }
+  const before = last_typed.width === width && last_typed.size === size ? last_typed.lines : []
+  // Where the characters of a line are: those it begins with are where they were, but for the last
+  // ones, which can be closer to what comes next.
+  const place = (l) => {
+    if (l.x) return
+    const was = before.find((o) => o.x && o.from === l.from) || { x: [], words: "" }
+    let same = 0
+    while (same < was.words.length && was.words[same] === l.words[same]) same++
+    same = Math.max(0, Array.from(was.words.slice(0, same)).length - 3)
+    l.x = was.x.slice(0, same)
+    for (let i = l.x.length; i < l.all; i++) {
+      const g = manager.glyphIndexForCharacterAtIndex(starts[l.from - 1 + i])
+      l.x.push(Math.round(manager.locationForGlyphAtIndex(g).x))
+    }
+  }
+  return last_typed = { key, width, size, lines, chars, place }
 }
+
+const SHOT = 54 // the size of a picture in the field, over your words
 
 // Where it all goes, in pixels from the top of what this takes.
 function measure_bottom() {
   const { talk } = S
   const W = S.cols * S.cw, pad = 14 * u
   const wide = Math.min(W - 2 * pad, 720 * u), left = Math.round((W - wide) / 2)
-  const has_text = /\S/.test(S.text || "")
+  const shots = S.field && !talk && S.shots || [], has_text = /\S/.test(S.text || "") || shots.length > 0
   const card = !talk && !S.note && S.card
   const desk = S.desk && S.field && !talk && !S.agents && !S.url
   const card_h = card ? measure(card.text, 15 * u, wide - 28 * u).h : 0
@@ -53,8 +75,9 @@ function measure_bottom() {
     const last = t.lines.length - 1
     const at = t.lines.findIndex((l, i) => i === last || S.at < t.lines[i + 1].from - 1)
     const most = Math.min(last + 1, 6), first = Math.max(0, Math.min(at, last + 1 - most))
+    t.lines.slice(Math.max(0, first - 1), first + most + 1).forEach(t.place) // a click can be just beside them
     field = { ...t, at, first, most, lh: t.lines[0].h }
-    field_h = most * field.lh + (desk ? 25 : 20) * u
+    field_h = most * field.lh + (desk ? 25 : 20) * u + (shots.length ? SHOT * u + 8 * u : 0)
   }
 
   const row_h = desk ? 48 * u : 60 * u
@@ -64,7 +87,7 @@ function measure_bottom() {
   return {
     rows, y0: (S.rows - rows) * S.ch, // that many above it in the pane
     left, wide, broad, beside, middle: W / 2,
-    desk, card, card_h, has_text, words, field, field_h, field_y: desk ? row_y + row_h : line_h,
+    desk, card, card_h, has_text, shots, words, field, field_h, field_y: desk ? row_y + row_h : line_h,
     line_y, line_h, row_y, row_h, mid: row_y + row_h / 2,
   }
 }
@@ -77,15 +100,38 @@ class Bottom {
     this.paints = []
     this.patches = []
     this.patching = false // what's only on a patch isn't on the picture under it
-    this.near = this.field_h ? [S.text, S.at, S.selection, S.focus, S.hint, this.words] : 0
   }
 
-  tap(id, x, y, w, h, off) { spot(id, x, this.y0 + y, w, h, undefined, off) }
+  tap(id, x, y, w, h, off, to) { spot(id, x, this.y0 + y, w, h, to, off) }
   paint(how) { this.paints.push(how) }
   patch(what, x, y, w, h, set) {
-    const { ch } = S // the field can be in the cells it takes
-    const over = Math.ceil((y + h) / ch) * ch > this.field_y && Math.floor(y / ch) * ch < this.field_y + this.field_h
-    this.patches.push({ what: [what, over && this.near], x, y, w, h, set: over && S.focus ? undefined : set })
+    const { cw, ch } = S // the field can be in the cells it takes
+    const top = Math.floor(y / ch) * ch, low = Math.ceil((y + h) / ch) * ch
+    const over = low > this.field_y && top < this.field_y + this.field_h
+    const near = over && this.field_in(Math.floor(x / cw) * cw, Math.ceil((x + w) / cw) * cw, low)
+    this.patches.push({ what: [what, near], x, y, w, h, set: over && S.focus ? undefined : set })
+  }
+
+  // What there is of the field between two columns of pixels, and above `low`: all that a picture of
+  // that part depends on.
+  field_in(x0, x1, low) {
+    const { field, words } = this, look = [S.focus, this.has_text, this.field_h, this.shots.length]
+    if (low <= this.text_y()) return look // only its border
+    if (!field) return [look, words]
+    if (!S.text) return [look, S.hint, S.at]
+    const left = this.text_x(), room = 8 * u // letters can reach beyond their place
+    const a = x0 - left - room, b = x1 - left + room, { selection } = S
+    return [look, field.lines.slice(field.first, field.first + field.most).map((l, i) => {
+      const from = l.x.findIndex((x, k) => (k + 1 < l.x.length ? l.x[k + 1] : x + 32 * u) > a)
+      if (from < 0) return 0
+      let to = from
+      while (to < l.x.length && l.x[to] < b) to++
+      const here = S.focus && i + field.first === field.at && S.at - l.from + 1
+      return [
+        Array.from(l.words).slice(from, to).join(""), l.x[from], here !== false && here >= from && here <= to && here,
+        selection && selection.map((at) => Math.max(from, Math.min(to, at - l.from + 1))),
+      ]
+    })]
   }
 
   button(id, cx, d, name, { fill, tint = "text", size = 0.42, off, grow = 1.35, cy = this.mid } = {}) {
@@ -182,15 +228,21 @@ class Bottom {
   // The field -------------------------------------------------------------------------
 
   text_x() { return this.left + (this.desk ? 18 : 14) * u }
-  text_y() { return this.field_y + (this.desk ? 12.5 : 10) * u }
+  text_y() { return this.field_y + ((this.desk ? 12.5 : 10) + (this.shots.length ? SHOT + 8 : 0)) * u }
 
   type() {
     const { desk, left, broad, field_y, field_h, has_text } = this
     const d = (desk ? 36 : 30) * u
     const post = { x: left + broad - (desk ? 42 : 36) * u, y: field_y + field_h - (desk ? 42 : 35) * u }
     if (S.focus || EMOJI.test(S.text || S.hint)) {
-      this.patch(["field", S.pressed === "talk"], left, field_y, broad, field_h)
+      // In parts, so that a letter you type is only a small picture.
+      const wide = Math.ceil(110 * u / S.cw) * S.cw, begin = Math.floor(left / S.cw) * S.cw
+      for (let x = begin; x < left + broad; x += wide) {
+        const from = Math.max(left, x), to = Math.min(left + broad, x + wide)
+        this.patch(["field", S.pressed === "talk"], from, field_y, to - from, field_h)
+      }
     } else if (has_text) this.patch("post", post.x, post.y, d, d)
+    this.pictures()
     if (has_text) this.tap("post", left + broad - 44 * u, field_y, 50 * u, field_h)
     this.tap("box", left, field_y - 4 * u, broad, field_h + 8 * u)
     this.paint(() => {
@@ -200,12 +252,35 @@ class Bottom {
       else if (desk) edge(left, field_y, broad, field_h, round, "line", Math.max(1, u))
       if (desk) this.draw_mic()
       this.draw_typed()
-      if (!S.text) label(S.hint, this.text_x(), field_y, broad - 28 * u, field_h, 16 * u, { tint: "faint" })
+      if (!S.text) { // in the middle, or under the pictures
+        const y = this.shots.length ? this.text_y() : field_y, h = this.shots.length ? this.field.lh : field_h
+        label(S.hint, this.text_x(), y, broad - 28 * u, h, 16 * u, { tint: "faint" })
+      }
       if (has_text) {
         box(post.x, post.y, d, d, d / 2, "blue")
         symbol("arrow.up", post.x + d / 2, post.y + d / 2, d * 0.47, "on_blue", "bold")
       }
     })
+  }
+
+  // Those that go along: each with a way to take it out, and one to look at it.
+  pictures() {
+    const each = (SHOT + 8) * u, room = this.broad - 130 * u
+    this.shots = this.shots.slice(0, Math.max(1, Math.floor(room / each)))
+      .map((file, i) => ({ file, i, x: this.text_x() + i * each, y: this.field_y + 12 * u }))
+    for (const { file, i, x, y } of this.shots) {
+      this.tap("unshot", x + (SHOT - 24) * u, y - 8 * u, 32 * u, 30 * u, undefined, i + 1)
+      this.tap("file", x, y, SHOT * u, SHOT * u, undefined, file)
+    }
+    this.paint(() => this.shots.forEach(({ x, y }) => box(x, y, SHOT * u, SHOT * u, 10 * u, "press")))
+  }
+
+  draw_picture({ file, x, y }) {
+    const r = 8 * u, cx = x + SHOT * u - 5 * u, cy = y + 5 * u
+    if (beside(x, y, (SHOT + 4) * u, SHOT * u, 4 * u)) return
+    if (there(file)) draw_photo(file, x, y, SHOT * u, SHOT * u, 10 * u)
+    box(cx - r, cy - r, 2 * r, 2 * r, r, "text")
+    symbol("xmark", cx, cy, 8 * u, "back", "bold")
   }
 
   draw_mic() {
@@ -330,14 +405,23 @@ class Bottom {
 
     // What's on a patch needn't be right under it.
     const what = [desk, S.top && 1, S.auto, S.playing, field_h, !!S.note, card, !!S.url, S.agents,
-      S.focus || [S.text, S.hint], S.field, S.compose, S.picking, talk && [talk.state, words]]
+      S.focus || [S.text, S.hint], this.shots.length, S.field, S.compose, S.picking, talk && [talk.state, words]]
     const paint = (patching) => {
       this.patching = patching
       this.paints.forEach((one) => one())
     }
+    const shots = this.shots.filter((s) => s.file), files = shots.map((s) => s.file)
+    const over = shots.map((s) => ({
+      x: s.x, y: s.y - 4 * u, w: (SHOT + 4) * u, h: (SHOT + 4) * u, set: "photo", over: 2,
+      what: (area) => ["shot", files, s.i, this.field_in(area.x, area.x + area.w, area.y + area.h)],
+      paint: () => {
+        paint(true)
+        shots.forEach((one) => this.draw_picture(one)) // its cells can have a part of the next one
+      },
+    }))
     const row = S.rows - rows + 1
     return show(BOTTOM, what, () => paint(false), { row, rows })
-      + patch("bottom", this.patches, () => paint(true), row, 0, rows - 1)
+      + patch("bottom", [...this.patches, ...over], () => paint(true), row, 0, rows - 1)
   }
 
   // Where the text is, for a click in it; see face.place.

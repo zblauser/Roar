@@ -57,8 +57,11 @@ terminal with the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/grap
 
 - The conversation is in tiles of 12 rows. Scrolling places the tiles the terminal has somewhere else.
 - A tile has 16 colors, all between the theme's background and text, so a PNG takes half a byte for a pixel before it's
-  compressed. What has other colors, such as code or a photo, is drawn again on a patch above it.
+  compressed. What has other colors, such as code, a photo or the paragraph being read, is drawn again on a patch
+  above it.
 - A tile that was sent stays in the terminal, and is shown again instead of being sent again.
+- The painter is told of each thing in the conversation once, and measures it once. After that it only gets its number,
+  so a new line costs the same after ten messages and after a thousand.
 - While nothing happens, what the next click may lead to is drawn, and sent ahead to a device that's far away, no faster
   than its connection takes it.
 

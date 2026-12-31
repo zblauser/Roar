@@ -4,6 +4,7 @@ local util = require("roar.util")
 local talk = require("roar.talk")
 local terminal = require("roar.pane.terminal")
 local board = require("roar.pane.board")
+local attached = require("roar.pane.attached")
 
 -- Letters for the strip, in case the keyboard is there; in the box they're what you type.
 local KEYS = { [" "] = "play", p = "play", n = "next", t = "talk", o = "panes" }
@@ -120,6 +121,14 @@ end
 
 function Input:on_wheel(rows, x) self.pane.conversation:scroll(rows, x) end
 
+-- Pictures that are pasted go beside the text; see attached.lua. Was it that?
+local function add_pictures(pane, text)
+  local files = attached.take(text)
+  for _, file in ipairs(files or {}) do table.insert(pane.box.pictures, file) end
+  if files then pane.switcher.menu, pane.focus = nil, not pane.keyboard.composing end
+  return files ~= nil
+end
+
 function Input:on_text(text)
   local pane = self.pane
   if pane.size.dip then return end -- a finger that was after a button has met the keyboard
@@ -138,6 +147,8 @@ function Input:on_text(text)
     if KEYS[text] then pane.buttons:press(KEYS[text]) end
   elseif text == " " and pane.box:text() == "" then -- nobody begins a message with one
     pane.buttons:press("play")
+  elseif #text > 4 and add_pictures(pane, text) then
+    pane:show()
   else
     pane.switcher.menu, pane.focus = nil, not pane.keyboard.composing
     pane.box:insert(text)

@@ -1,7 +1,8 @@
 // All of it.
 
 // `state` is what face.lua sends: cols, rows, cw, ch, the size of a cell in pixels; unit, that
-// of a point; theme; items, what scrolls, left out when it's as before; anew, when the
+// of a point; theme; items, what scrolls, left out when it's as before, and with a number for each
+// of those it had, which is where it was in them; anew, when the
 // terminal has none of the pictures any more; again, when it has them, but not in their places;
 // keep, how many pixels it may have that aren't in view; and what the functions above read from S.
 // Of a conversation (chat, of = which one) the answer also has `moved`, by how many rows what's in view
@@ -34,7 +35,10 @@ function draw(state) {
       && it.k !== "older" && plan.places[i] && plan.places[i].y + plan.places[i].h > (state.top - 1) * S.ch)
     : -1
   const held = top_one >= 0 && { k: items[top_one].k, y: plan.places[top_one].y / S.ch }
-  if (state.items) { items = state.items; if (Object.keys(sizes).length > 4000) sizes = {} }
+  if (state.items) {
+    items = state.items.map((it) => typeof it === "number" ? items[it] : it)
+    if (Object.keys(sizes).length > 4000) sizes = {}
+  }
   S = { ...state, cols, all: state.cols, items: undefined, look }
   beyond = state.cols - cols
   all_there = false

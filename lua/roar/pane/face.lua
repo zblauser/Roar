@@ -10,6 +10,7 @@
 -- where all but `field` are as board.lay() has them.
 
 local util = require("roar.util")
+local media = require("roar.agents.media")
 
 local M = {}
 
@@ -56,6 +57,9 @@ local function present(text) return text ~= "" and text or nil end
 
 -- What you sent, on one line, and not all of it when that's a lot.
 local function yours(text)
+  local sent
+  text, sent = media.sent(text)
+  if text == "" and #sent > 0 then return #sent > 1 and #sent .. " pictures" or "A picture" end
   text = text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
   if #text <= 400 then return text end
   return text:sub(1, 400):gsub("[\128-\255]*$", ""):gsub("%s+%S*$", "") .. "…"
@@ -143,7 +147,8 @@ end
 -- Where each section of the reading is, for paint.js, which counts from 0. false: it isn't there.
 function M.places(reads, sections)
   local out = {}
-  for i = 1, #(sections or {}) do out[i] = reads[i] and { reads[i][1] - 1, reads[i][2] - 1 } or false end
+  if #(sections or {}) == 0 then return nil end -- JSON would make an object of an empty list
+  for i = 1, #sections do out[i] = reads[i] and { reads[i][1] - 1, reads[i][2] - 1 } or false end
   return out
 end
 
@@ -218,6 +223,7 @@ function M.scene(cols, rows, size, state)
     } or nil,
 
     -- the box
+    shots = state.box.pictures[1] and state.box.pictures or nil,
     text = state.box:text(), at = state.box.at, selection = from and { from, to } or nil,
     focus = state.focus or false, hint = "Message " .. (state.name or ""),
     field = not state.compose or not (state.composing or state.box:empty()), compose = state.compose or false,
@@ -229,6 +235,7 @@ function M.place(field, scene, x, y)
   local px, py = (x - 0.5) * scene.cw - field.x, (y - 0.5) * scene.ch - field.y
   local l = field.lines[math.max(1, math.min(#field.lines, field.first + math.floor(py / field.lh)))]
   local at = l.from - 1
+  if not l.x then return py < 0 and at or l.to end -- it's out of view, as when you drag beyond the field
   while at < l.to do
     local a, b = l.x[at - l.from + 2], l.x[at - l.from + 3] or math.huge
     if px < (a + b) / 2 then break end

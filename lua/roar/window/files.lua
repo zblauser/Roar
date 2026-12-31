@@ -24,15 +24,12 @@ function Files.new(server)
   local self = setmetatable({
     server = server,
     pictures = util.mkdir(window.path("pictures")),
-    uploads = util.mkdir(window.path("uploads")),
+    uploads = window.uploads(),
     making = {},   -- [file] = { ids = the requests for it, argv =, proc = }
     line = {},     -- those that wait for their turn
     helpers = {},  -- programs whose words are an answer: { id =, kind =, proc = }
   }, Files)
-  -- What's shown can be had again from the log. What you've sent may still be of use to the agent.
-  for folder, days in pairs({ [self.pictures] = "+7", [self.uploads] = "+30" }) do
-    rex.exec({ "find", folder, "-type", "f", "-mtime", days, "-delete" }, { stdout = false, stderr = false })
-  end
+  window.tidy(self.pictures, 7) -- they can be had again from the log
   return self
 end
 

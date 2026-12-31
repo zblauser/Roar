@@ -111,20 +111,21 @@ function table_png(w, h, set, paint) {
       paint()
     })
   } finally { ink = inks.full }
-  let rows = d.pixels
-  if (halves) {
+  let rows = d.pixels, small = halves && !!few[set]
+  if (small) {
     halves = Number(
       $.vImageConvert_Planar8toIndexed4(
         d.from.mutableBytes, d.to.mutableBytes, null, few[set].shades.mutableBytes, 0, 0
       )
     ) === 0
-    if (halves) rows = d.half
+    small = halves
+    if (small) rows = d.half
   }
   const packed = $.NSMutableData.alloc.init // as zlib has it: two bytes, the data, a checksum
   packed.appendData(bytes([0x78, 0x9c]))
   packed.appendData(rows.compressedDataUsingAlgorithmError(3, null)) // NSDataCompressionAlgorithmZlib
   packed.appendData(bytes(long(Number($.adler32(1, rows.bytes, Number(rows.length))))))
-  const png = $.NSMutableData.dataWithData(head(w, h, set, halves ? 4 : 8))
+  const png = $.NSMutableData.dataWithData(head(w, h, set, small ? 4 : 8))
   chunk(png, "IDAT", packed)
   png.appendData(END)
   return png

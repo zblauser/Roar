@@ -12,7 +12,7 @@ function name_of(it) {
 function lay_out() {
   const width = S.cols * S.cw
   const column = Math.min(width - 2 * 16 * u, 720 * u), left = Math.round((width - column) / 2)
-  const size = 16 * u
+  const size = 16 * u, room = [S.look, column].join()
   let y = 6 * u
   plan = { sections: {}, agents: {}, places: [], left, column }
   items.forEach((it, i) => {
@@ -20,14 +20,19 @@ function lay_out() {
     it.key = it.key || name_of(it)
     it.i = i
     if (KINDS[it.kind]) {
-      if (it.kind === "row" && it.first) {
+      const fits = it.big ? room + S.rows : room // it's measured once for each
+      if (it.kind === "row" && it.first) { // the columns are as wide as all of its rows need
         const rows = [it]
         while (!rows[rows.length - 1].last) rows.push(items[i + rows.length])
-        const wide = columns(rows, column)
-        for (const one of rows) one.wide = wide
+        if (rows.some((one) => one.fits !== fits)) {
+          const wide = columns(rows, column)
+          for (const one of rows) Object.assign(one, { wide, fits: undefined })
+        }
       }
       y = Math.round(y + gap(it, items[i - 1]))
-      h = Math.ceil(KINDS[it.kind].high(it, column))
+      if (it.fits !== fits) it.high = Math.ceil(KINDS[it.kind].high(it, column))
+      it.fits = fits
+      h = it.high
       plan.places.push({ y, h })
       y += h
       if (!KINDS[(items[i + 1] || {}).kind]) y += 14 * u
@@ -172,7 +177,17 @@ function colored(it, { y, h }) {
 }
 
 // The items between two heights, what there is to know about them, and tile n of them all.
-const between = (y0, y1) => items.map((it, i) => [it, plan.places[i]]).filter(([, p]) => p.y + p.h >= y0 && p.y <= y1)
+function between(y0, y1) {
+  const { places } = plan, out = []
+  let low = 0, high = places.length // the first that ends below y0
+  while (low < high) {
+    const mid = low + high >> 1
+    if (places[mid].y + places[mid].h >= y0) high = mid
+    else low = mid + 1
+  }
+  for (; low < places.length && places[low].y <= y1; low++) out.push([items[low], places[low]])
+  return out
+}
 const about = (here, y0) => here.map(([it, p]) => [
   it.kind === "icons" ? [it.list, it.across] : it.key, Math.round((p.y - y0) * 8),
   (KINDS[it.kind] || {}).now ? KINDS[it.kind].now(it) : it.kind === "say" && S.playing,

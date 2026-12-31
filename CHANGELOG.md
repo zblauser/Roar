@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.3.1] - 2026-12-31
+
+**The voice pane on a Mac**
+
+- **Paste or drop a picture into the box** and it's sent as one: it shows above your words, with a cross to take it out. Before, the agent got the path of a file in the middle of your message, and no picture.
+- **The paragraph being read is sharp.** Its letters had ragged edges.
+- **It's faster in a large pane with a long conversation.** The mouse wheel takes 7 ms a step instead of 40, a letter you type is there after 25 ms instead of 58 however much you've written, and scrolling fast through a long conversation draws about 50 pictures a second, where it had come down to 2. What came before is loaded before you get there.
+- When a conversation with nothing to read in it was open, the pane could fail to draw and start over.
+
 ## [v0.3.0] - 2026-12-30
 
 **rex-voice is called Roar now**

@@ -2,6 +2,7 @@
 -- `rex do main.lua script=talk id=NAME`; talk/init.lua says how it's begun, followed and ordered.
 
 local util = require("roar.util")
+local media = require("roar.agents.media")
 local listen = require("roar.talk.listen")
 local phrases = require("roar.talk.phrases")
 local scribe = require("roar.talk.scribe")
@@ -108,7 +109,7 @@ function Session:deliver()
   end
   util.log("info", string.format("talk: wrote down %.1f s from %s", self.found:seconds(), source))
   if self.wanted == "keep" then return self:finish("done", { kept = true, error = self.trouble }) end
-  if self.before and self.before:find("%S") then text = self.before:gsub("%s+$", "") .. " " .. text end
+  text = media.joined(self.before, text)
 
   local send = self.wanted == "send" and not self.trouble -- with something missing, Return is yours to press
   local unsent = talk.path("unsent.txt")

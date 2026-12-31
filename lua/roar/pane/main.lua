@@ -27,6 +27,7 @@ local util = require("roar.util")
 local later = require("roar.pane.later")
 local board = require("roar.pane.board")
 local box = require("roar.pane.box")
+local attached = require("roar.pane.attached")
 local terminal = require("roar.pane.terminal")
 local renew = require("roar.pane.renew")
 
@@ -133,12 +134,12 @@ end
 
 -- Type what's in the box into the agent's pane.
 function Pane:post()
-  local text = self.box:text():match("^%s*(.-)%s*$")
+  local text = attached.message(self.box)
   if text == "" then return end
   if not self.target then return self:tell("No agent is running") end
   local ok, err = util.type_into(self.target, self.target_session, text, true)
   if not ok then return self:tell(err) end
-  self.box:set("")
+  self.box:clear()
   if self.reply.older then -- it isn't about that one
     self.reply:get_ready { newest = true }
     self:show()

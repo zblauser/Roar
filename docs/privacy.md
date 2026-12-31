@@ -11,8 +11,8 @@ engine or Kokoro, and writes down what you say with whisper.cpp, all on the comp
   and new ones are made.
 - **The log** never holds what was said or read.
 - **Pictures** from the conversation are kept in `~/.local/state/roar/page` for a week, in the size they're shown in.
-  Those you send from the window stay there for a month, since the agent gets their path. Of your other files, the
-  window can only show those the agent handed to you, named in a message or worked on. A web page among them runs in a
-  frame that can't get to the window or the network.
+  Those you send from the window or the pane stay there for a month, since the agent gets their path. Of your other
+  files, the window can only show those the agent handed to you, named in a message or worked on. A web page among
+  them runs in a frame that can't get to the window or the network.
 - **The window** is a page served to this computer only (`127.0.0.1`), at an address with a secret in it, while it's
   open and for a quarter of an hour after. A phone gets to it through Rex's own connection.

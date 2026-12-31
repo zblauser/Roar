@@ -16,6 +16,8 @@ local Reply = require("roar.pane.reply")
 
 local SECOND = 5       -- ticks of the pane's clock
 local FRAME = 0.016    -- seconds: a flick is many small scrolls, and gets one picture for each of these
+local AHEAD = 2        -- how many panes high there's to be more above, until what came before is loaded,
+local PIECE = 4 * 1024 * 1024 -- and how much of the log to go through for that at once
 local AT_ONCE = 2      -- pictures being made ready side by side
 local END = math.huge  -- a `top` that stays at the end when there's more
 
@@ -32,7 +34,9 @@ function Conversation.new(pane)
     drawn = lines.new(drawn),         -- and as things for paint.js
     top = nil,             -- the row it was scrolled to by hand
     top_at = nil,          -- and when, in seconds
-    moving = false,        -- a scroll is about to be drawn
+    moving = false,        -- a scroll has just been drawn,
+    moved_on = false,      -- and there was more of it since
+    back = false,          -- up
     menu = nil,            -- what the agent waits for, with the answers
     menu_at = -100,        -- and when that was read
     copied = nil,          -- what was, for a check mark on it
@@ -259,12 +263,23 @@ function Conversation:scroll(by, x)
   if self.top >= last then self.top = END end
   self.top_at = os.time()
   if not (pane.view.flat or laid.chat) then return pane:show() end
-  if self.moving then return end
-  self.moving = true
+  if by < 0 then self.back = true end
+  if self.moving then
+    self.moved_on = true
+    return
+  end
+  self:show_scroll()
+end
+
+-- The first step shows at once, and those that follow within a frame together.
+function Conversation:show_scroll()
+  self.moving, self.moved_on = true, false
+  if self.back then self:load_earlier() end
+  self.back = false
+  self.pane:show()
   rex.after(FRAME, function()
     self.moving = false
-    if by < 0 then self:load_earlier() end
-    pane:show()
+    if self.moved_on then self:show_scroll() end
   end)
 end
 
@@ -274,10 +289,10 @@ function Conversation:load_earlier()
   if not (self.top and feed and feed:earlier()) then return end
   if view.flat and self.top < 40 then
     local had = #view.flat.rows
-    feed:more()
+    feed:more(nil, PIECE)
     self.top = self.top + math.max(0, #self.text:lay_again(feed).rows - had)
-  elseif view.laid.chat and self.top < 60 then
-    feed:more() -- paint.js says how far that moves what's in view: see moved()
+  elseif view.laid.chat and self.top < AHEAD * view.laid.view then
+    feed:more(nil, PIECE) -- paint.js says how far that moves what's in view: see moved()
   end
 end
 

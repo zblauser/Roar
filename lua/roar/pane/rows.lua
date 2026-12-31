@@ -9,6 +9,7 @@
 local cells = require("roar.pane.cells")
 local markdown = require("roar.text.markdown")
 local chat = require("roar.agents.chat")
+local media = require("roar.agents.media")
 
 local M = { make = {}, gap = true }
 
@@ -176,13 +177,9 @@ function make.you(item, width, o, put)
     picture(put, p, o, 1)
     put("", 0)
   end
-  local own = 0 -- a picture sent from the window has its path in the message
-  local text = item.text:gsub("%s*%S*/page/uploads/[%w%-]+%.%l+", function()
-    own = own + 1
-    return ""
-  end):match("^%s*(.-)%s*$")
-  if own > 0 then
-    text = (text .. "\n" .. FILE .. (own > 1 and " " .. own .. " pictures" or " Picture")):match("^%s*(.*)$")
+  local text, own = media.sent(item.text)
+  if #own > 0 then
+    text = (text .. "\n" .. FILE .. (#own > 1 and " " .. #own .. " pictures" or " Picture")):match("^%s*(.*)$")
   end
   if text == "" then return end
 

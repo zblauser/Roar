@@ -201,7 +201,7 @@ const KINDS = {
         if (p.more) {
           box(x, y + p.y, p.w, p.h, r, "card")
           label("+" + it.more, x, y + p.y, p.w, p.h, 16 * u, { weight: "semibold", tint: "dim", at: 0.5 })
-        } else if (ink === inks.full && there(p.one.file)) {
+        } else if (has_colors() && there(p.one.file)) {
           if (!beside(x, y + p.y, p.w, p.h)) draw_photo(p.one.file, x, y + p.y, p.w, p.h, r)
         } else box(x, y + p.y, p.w, p.h, r, "card")
       }
@@ -349,12 +349,14 @@ function columns(rows, room) {
 const lit_up = (it) => S.lit !== undefined && it.i >= S.lit[0] && it.i <= S.lit[1] // it's being read
 function draw_kind(it, p, area) {
   const k = KINDS[it.kind], { left, column } = plan
-  if (lit_up(it) && ink !== inks.one) {
-    if (it.kind === "row") glow(left, p.y, column, p.h, 0)
-    else glow(left - 8 * u, p.y - 5 * u, column + 16 * u, p.h + 10 * u, 9 * u)
+  const paint = () => {
+    if (k.draw) k.draw(it, p, area)
+    if (k.at) for (const [t, x, y] of k.at(it, p)) write_rich(t, x, y)
   }
-  if (k.draw) k.draw(it, p, area)
-  if (k.at) for (const [t, x, y] of k.at(it, p)) write_rich(t, x, y)
+  if (!lit_up(it) || ink === inks.one) return paint()
+  if (it.kind === "row") glow(left, p.y, column, p.h, 0)
+  else glow(left - 8 * u, p.y - 5 * u, column + 16 * u, p.h + 10 * u, 9 * u)
+  on_glow(paint)
 }
 function colors_of(it, p) {
   const k = KINDS[it.kind], { left, column } = plan, inside = k.at ? k.at(it, p).map(([t]) => t) : []

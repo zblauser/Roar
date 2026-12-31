@@ -9,15 +9,20 @@ local Box = {}
 Box.__index = Box
 
 -- `at`: characters before the cursor. `mark`: the same for the other end of what's selected,
--- or nil.
-function M.new() return setmetatable({ chars = {}, at = 0, undone = {}, before = {} }, Box) end
+-- or nil. `pictures`: the files that go along, see attached.lua.
+function M.new() return setmetatable({ chars = {}, at = 0, undone = {}, before = {}, pictures = {} }, Box) end
 
 function Box:text() return cells.join(self.chars, 1, #self.chars) end
-function Box:empty() return not self:text():find("%S") end
+function Box:empty() return #self.pictures == 0 and not self:text():find("%S") end
 function Box:set(text)
   self.chars = cells.characters(text)
   self.at, self.mark = #self.chars, nil
   self.undone, self.before, self.doing = {}, {}, nil
+end
+
+function Box:clear()
+  self:set("")
+  self.pictures = {}
 end
 
 -- What's selected: the characters before it, and up to its end; nil when nothing is.
@@ -125,6 +130,7 @@ end
 function Box:go(key, extend, lines)
   local from, to = self:selection()
   local at = self.at
+  if key == "backspace" and at == 0 and not from then return table.remove(self.pictures) end
   local line -- the one the cursor is in
   for i, l in ipairs(lines or {}) do
     if at >= l.from - 1 then line = i end

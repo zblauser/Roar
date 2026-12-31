@@ -88,13 +88,13 @@ end
 local make = {}
 
 function make.you(item, o, put)
-  local own = {} -- a picture sent from the window has its path in the message
+  local own = {}
   for _, p in ipairs(item.pictures or {}) do own[#own + 1] = p end
-  local text = item.text:gsub("%s*(%S*/page/uploads/[%w%-]+%.%l+)", function(path)
+  local text, sent = media.sent(item.text)
+  for _, path in ipairs(#own == 0 and sent or {}) do
     local size = o.sizes and o.sizes(path) or {}
-    if #own == 0 or own[1].path then own[#own + 1] = { path = path, w = size.w, h = size.h } end
-    return ""
-  end):match("^%s*(.-)%s*$")
+    own[#own + 1] = { path = path, w = size.w, h = size.h }
+  end
   if #own > 0 then put(pictures(own, o, { mine = true })) end
   if text ~= "" then put({ kind = "you", text = text, open = o.open or nil, id = "open", to = item.n }) end
 end
