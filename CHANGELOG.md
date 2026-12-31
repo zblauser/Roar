@@ -1,5 +1,55 @@
 # Changelog
 
+## [v0.3.0] - 2026-12-30
+
+**rex-voice is called Roar now**
+
+- **Roar** in the command palette opens it: the pane on a computer, the window on a phone. The other commands are **Roar: Read / Pause**, **Roar: Talk** and **Roar: More…**. By name they're `roar_read`, `roar_talk` and so on instead of `voice_read` and `voice_talk`, and `roar` instead of `voice_pane`.
+- `require("roar").setup()` loads it. `require("rex-voice").setup()` goes on working, and settings, voices and models move to the new folders by themselves.
+- Its logo is three sound waves, in the colors of the icon you picked for Rex on your Mac. The window's address is `roar.localhost`, so a phone asks once more for the microphone.
+
+**The whole conversation**
+
+- **The voice pane on a Mac and the window are a chat now:** what you said, what the agent answered with its headings, lists, tables and code, and its work folded into one line you can open. Before, they had the reading and nothing else. It follows the agent's own log, reads only what's new in that, and goes back as far as you scroll. For Claude Code and hako; other agents have the reading, as before.
+- Pictures show in both: those the agent looked at, those it hands to you, and yours.
+- **In the voice pane** a click opens a file or a picture in its own app and copies code or an answer, and the agents are listed at the side when there's room.
+- **Files open in the window, each the way it's looked at:** code with line numbers and colors, markdown, web pages and drawings finished, tables as tables, PDFs page by page, Word files as text with its formatting, music and video with a play button. They open beside the conversation on a wide window, and over it on a phone. One tap shows the source, copies it, or saves the file. Besides the files an agent hands over, those it names in a message or worked on open with a tap too; `parse.lua:6` opens at line 6.
+- A web page an agent made runs in a frame of its own, without access to the window or the network.
+- Code in messages has colors.
+- The lock screen shows the icon you picked for Rex on your Mac while it reads.
+- **+** sends pictures from your phone along with a message.
+- Every answer has buttons to listen from there and to copy it. While it's read, the paragraph is lit where it stands in the conversation.
+- On a wide window the list of agents is always at the side.
+- **iPhone and iPad: Roar opens the window**, inside Rex. It's there in two trips to your computer instead of five, with about 35 KB instead of 295 or more. `look = "text"` or `"drawn"` in the settings opens the pane as before.
+- Every terminal is in the list, not only agents. One without an agent shows its last lines as they come, with a row of keys: esc, tab, arrows, Return and Control C.
+- What an agent asks with a menu, such as whether it may run a command, is answered with a tap. The tap counts only for the question you saw.
+- A page that was moved from Rex to Safari loses its connection half a minute later, when iOS puts Rex to sleep. It says so now, and a tap goes back to Rex.
+- The voice pane as text has the whole conversation too, and scrolls with a fraction of the data.
+
+**Voices**
+
+- Kokoro's voices on a Mac, once `scripts/get-voices.sh` has set them up: Heart, Bella, Michael and Fenrir. They sound more human than the system's, and are made on your Mac too.
+- iPhone and iPad: when you come back to Rex within a minute, the voice pane is all still there, also when a Mac that nobody is using shows the same tab. Before, the Mac got the pane meanwhile, and the phone had to load everything again.
+- Kokoro's voices in the window begin with the first few words made, instead of the whole first paragraph.
+- *Words between single stars* are read without the stars.
+- A section that can't be played is tried again, instead of the reading stopping there, and the log says why it couldn't.
+- Opening the window anew right after closing it no longer leaves the reading paused.
+- Pause and Play in Rex reach the window at once, also when a reading has just begun. It could take up to 20 seconds then, and Rex opened the window a second time.
+- A call or some music that takes the sound in the moment a section begins pauses the reading, instead of being played over.
+- **What you say or type is in one box, and is sent once.** Words you kept in the window also went into the voice pane's box, and stayed there after you sent them. Each box now has only what you put there.
+- A message leaves the box at once, and comes back if it couldn't be typed. When the connection drops just then, the window finds out afterwards whether it got there, also after it was closed, instead of leaving it in the box to be sent again.
+- What you said is put in the box of the pane you said it to, also when you've gone to another one meanwhile.
+- Kokoro's voices keep up on a busy computer: they're made ahead of other programs' work, and step back while you talk.
+- A voice pane that waits for an answer from Rex that never comes gives up after a while. It kept the old version after an update until it was closed.
+- What was started from the window or the voice pane, such as a reading, no longer stops without a word once those are closed.
+- A paused reading with one of Kokoro's voices no longer keeps three cores busy without getting anywhere, and nothing is made while no window is open.
+
+**The code**
+
+- It's in folders by what it does, and each agent has a file of its own in `lua/roar/agents/`. [docs/architecture.md](docs/architecture.md) says what's where, and [docs/adapters.md](docs/adapters.md) how to add an agent.
+- The README is short, and the rest is in [docs/](docs).
+- `luajit tests/lint.lua` checks every script, and GitHub runs it on each push.
+
 ## [v0.2.1] - 2026-12-27
 
 - iPhone and iPad with Rex Speaker: Play right after you come back to Rex waits for the phone, which connects its sound by itself within a few seconds. Before, another pane covered yours meanwhile, and on a slow line that kept the sound from coming back.

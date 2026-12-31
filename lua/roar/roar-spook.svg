@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <!-- Roar's logo for whoever picked Rex's icon called Spook, which is blue -->
+  <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="8" y1="58" x2="56" y2="6"><stop offset="0" stop-color="#2b3fe0"/><stop offset=".5" stop-color="#5b86ff"/><stop offset="1" stop-color="#9dbcff"/></linearGradient>
+  <g fill="none" stroke="url(#g)" stroke-width="8" stroke-linecap="round"><path d="M13.5 23A13.5 13.5 0 0 1 13.5 41"/><path d="M27.3 14.5A26.2 26.2 0 0 1 27.3 49.5"/><path d="M41.7 6.5A39.7 39.7 0 0 1 41.7 57.5"/></g>
+</svg>

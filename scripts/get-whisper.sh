@@ -1,11 +1,11 @@
 #!/bin/sh
-# Sets up rex-voice's Talk: whisper.cpp's whisper-cli, a Whisper model and, on
-# a Mac, a small recorder (rec.c), all in rex-voice's data folder. Nothing goes
+# Sets up Roar's Talk: whisper.cpp's whisper-cli, a Whisper model and, on
+# a Mac, a small recorder (rec.c), all in Roar's data folder. Nothing goes
 # anywhere else, so deleting that folder takes it all away again:
 #
-#   ~/.local/share/rex-voice/bin/whisper-cli
-#   ~/.local/share/rex-voice/bin/rex-voice-rec
-#   ~/.local/share/rex-voice/models/ggml-<model>.bin
+#   ~/.local/share/roar/bin/whisper-cli
+#   ~/.local/share/roar/bin/roar-rec
+#   ~/.local/share/roar/models/ggml-<model>.bin
 #
 #   sh scripts/get-whisper.sh [model]
 #
@@ -22,7 +22,7 @@
 set -eu
 model=${1:-small.en-q5_1}
 version=v1.9.6
-data=${XDG_DATA_HOME:-$HOME/.local/share}/rex-voice
+data=${XDG_DATA_HOME:-$HOME/.local/share}/roar
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$data/bin" "$data/models"
 
@@ -34,10 +34,10 @@ if [ "$(uname -s)" = Darwin ]; then
     echo "building the recorder needs a C compiler: xcode-select --install" >&2
     exit 1
   fi
-  cc -O2 -o "$data/bin/rex-voice-rec.new" "$here/rec.c" \
+  cc -O2 -o "$data/bin/roar-rec.new" "$here/rec.c" \
     -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
-  mv -f "$data/bin/rex-voice-rec.new" "$data/bin/rex-voice-rec" # one may be running
-  echo "recorder: $data/bin/rex-voice-rec"
+  mv -f "$data/bin/roar-rec.new" "$data/bin/roar-rec" # one may be running
+  echo "recorder: $data/bin/roar-rec"
 fi
 
 # whisper-cli ---------------------------------------------------------------
@@ -56,7 +56,8 @@ else
   src=$(mktemp -d "${TMPDIR:-/tmp}/whisper.XXXXXX")
   trap 'rm -rf "$src"' EXIT
   echo "building whisper.cpp $version, a minute or two..."
-  git -c advice.detachedHead=false clone -q --depth 1 --branch "$version" https://github.com/ggml-org/whisper.cpp "$src/whisper.cpp"
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$version" \
+    https://github.com/ggml-org/whisper.cpp "$src/whisper.cpp"
   flags="-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_OPENMP=OFF"
   # On an Intel Mac whisper runs several times faster on the CPU than the GPU.
   if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = x86_64 ]; then
@@ -105,4 +106,4 @@ else
   echo "model: $dest"
 fi
 
-echo "ready: Voice: Talk to Pane… now writes down what you say"
+echo "ready: Roar: Talk to Pane… now writes down what you say"

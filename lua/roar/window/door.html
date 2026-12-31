@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light">
+<title>Roar</title>
+<style>/*theme*/ body { background: var(--back) }</style>
+<script>
+const sign = [/*sign*/], plain = new URL(location), knock = new Image()
+const again = plain.searchParams.get("door") === "2", me = navigator.userAgent
+let knows = false
+try { knows = !again && localStorage.getItem("roar") === me } catch {}
+plain.searchParams.delete("door")
+const named = new URL(plain)
+named.hostname = "roar.localhost"
+let gone = false
+const go = to => { if (!gone) { gone = true; location.replace(to) } }
+knock.onload = () => {
+  const ours = knock.naturalWidth === sign[0] && knock.naturalHeight === sign[1]
+  if (ours) try { localStorage.setItem("roar", me) } catch {}
+  go(ours ? named : plain)
+}
+knock.onerror = () => go(plain)
+if (knows) go(named)
+else if ((/Version\/(\d+)/.exec(navigator.userAgent) || [])[1] >= 26) knock.src = new URL("knock", named)
+else go(plain)
+setTimeout(go, 1000, plain)
+</script>
