@@ -1,27 +1,27 @@
 #!/bin/sh
-# End-to-end test on a throwaway Rex server: rex-voice reads a pane aloud,
+# End-to-end test on a throwaway Rex server: Roar reads a pane aloud,
 # pauses, resumes, skips and stops, auto-reads a reply from a stand-in
 # Claude Code, works its buttons, hears a spoken request with Talk and types
 # it into a pane, then does the same for a stand-in phone, with Rex Speaker
 # and with the page (tests/phone.lua).
 # Run it against each Rex version you want to support:
 #
-#   REXVOICE_E2E_DEVICE="BlackHole 2ch" sh tests/e2e.sh [path/to/rex]
+#   ROAR_E2E_DEVICE="BlackHole 2ch" sh tests/e2e.sh [path/to/rex]
 #
-# Speech goes to REXVOICE_E2E_DEVICE, which should be a silent virtual output
+# Speech goes to ROAR_E2E_DEVICE, which should be a silent virtual output
 # such as BlackHole or Soundflower, so the test makes no sound. Talk records
-# REXVOICE_E2E_MIC (default: the input of the same name, which hears that
+# ROAR_E2E_MIC (default: the input of the same name, which hears that
 # output), so no real microphone is used; it's skipped until whisper is set
 # up (scripts/get-whisper.sh). macOS only. Your own Rex server, config and
-# rex-voice state are left alone.
+# Roar state are left alone.
 
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 rex=${1:-$(command -v rex)}
-device=${REXVOICE_E2E_DEVICE:-}
-mic=${REXVOICE_E2E_MIC:-$device}
+device=${ROAR_E2E_DEVICE:-}
+mic=${ROAR_E2E_MIC:-$device}
 if [ -z "$device" ]; then
-  echo "set REXVOICE_E2E_DEVICE to a silent output device, such as \"BlackHole 2ch\"" >&2
+  echo "set ROAR_E2E_DEVICE to a silent output device, such as \"BlackHole 2ch\"" >&2
   exit 2
 fi
 if ! say -a "$device" "" 2>/dev/null; then
@@ -30,16 +30,19 @@ if ! say -a "$device" "" 2>/dev/null; then
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/rvx.XXXXXX")
-mkdir -p "$tmp/bin" "$tmp/state" "$tmp/xdg" "$tmp/claude/sessions" "$tmp/proj"
+mkdir -p "$tmp/bin" "$tmp/state" "$tmp/xdg" "$tmp/share" "$tmp/claude/sessions" "$tmp/proj"
+# Whisper and its model are used from here; nothing is moved or written there.
+data=${XDG_DATA_HOME:-$HOME/.local/share}/roar
+[ -d "$data" ] && ln -s "$data" "$tmp/share/roar"
 ln -s "$rex" "$tmp/bin/rex"
 cat > "$tmp/init.lua" <<EOF
 package.path = "$here/lua/?.lua;$here/lua/?/init.lua;" .. package.path
-require("rex-voice").setup({ look = "text", device = "$device", mic = "$mic", claude_dir = "$tmp/claude", commands = "all" })
+require("roar").setup({ look = "text", device = "$device", mic = "$mic", claude_dir = "$tmp/claude", commands = "all" })
 EOF
 
 # Everything below talks to the throwaway server only.
 unset REX_BLOCK REX_SESSION REX_CLIENT
-export REX_SERVER="unix://$tmp/s.sock" XDG_STATE_HOME="$tmp/xdg" REX_BIN_DIR="$tmp/bin"
+export REX_SERVER="unix://$tmp/s.sock" XDG_STATE_HOME="$tmp/xdg" XDG_DATA_HOME="$tmp/share" REX_BIN_DIR="$tmp/bin"
 r() { "$rex" --autostart=false "$@"; }
 
 "$rex" server run --listen "$REX_SERVER" --state-dir "$tmp/state" --config "$tmp/init.lua" \
@@ -79,36 +82,58 @@ speaking_to_device() { ps -axo command | grep "^say " | grep -q -- "-a $device";
 act() { r do "$@" --json 2>&1 | tr -d '\n '; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; echo "      got $1"; return 1; }
 
-echo "rex-voice e2e on $(r version | head -1), speaking into \"$device\""
+echo "Roar e2e on $(r version | head -1), speaking into \"$device\""
 
 ses=$(r new e2e)
 blk=$(r run -s "$ses" --label demo --focus=false -- sh -c \
-  'printf "The first paragraph.\n\nThe second paragraph, a little longer than the first.\n\nThe third paragraph.\n"; sleep 600')
+  'printf "The first paragraph.\n\nThe second paragraph, a little longer than the first.\n\n"
+  printf "The third paragraph.\n"; sleep 600')
 sleep 1
 
-out=$(act voice_read -s "$ses" -b "$blk" mode=screen)
+out=$(act roar_read -s "$ses" -b "$blk" mode=screen)
 name="read the pane"; expect has "$out" '"played_on":"server"'
 name="label shows progress"; expect label_is "$blk" "▶ 1/3*"
 name="speech goes to the chosen output"; expect speaking_to_device
-name="pause"; act voice_read -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "⏸ 1/3*"
-name="resume"; act voice_read -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "▶ 1/3*"
-name="next section"; act voice_next -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "▶ 2/3*"
-name="stop gives the label back"; act voice_stop -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "demo"
+name="pause"; act roar_read -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "⏸ 1/3*"
+name="resume"; act roar_read -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "▶ 1/3*"
+name="next section"; act roar_next -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "▶ 2/3*"
+name="stop gives the label back"; act roar_stop -s "$ses" -b "$blk" >/dev/null; expect label_is "$blk" "demo"
 
 # More than Rex sends at once.
 big=$(r run -s "$ses" --label big --focus=false -- sh -c \
-  'yes "A line of a very long log, one of many that look alike." | head -n 30000; printf "\nThe last line.\n"; sleep 600')
+  'yes "A line of a very long log, one of many that look alike." | head -n 30000
+  printf "\nThe last line.\n"; sleep 600')
 sleep 2
-name="a pane with megabytes of output: its screen"; expect has "$(act voice_read -s "$ses" -b "$big" mode=screen)" '"ok":true'
-act voice_stop >/dev/null
-name="and all of it, as far as that goes"; expect has "$(act voice_read -s "$ses" -b "$big" mode=all)" '"ok":true'
-act voice_stop >/dev/null
+name="a pane with megabytes of output: its screen"
+expect has "$(act roar_read -s "$ses" -b "$big" mode=screen)" '"ok":true'
+act roar_stop >/dev/null
+name="and all of it, as far as that goes"; expect has "$(act roar_read -s "$ses" -b "$big" mode=all)" '"ok":true'
+act roar_stop >/dev/null
 r block close -s "$ses" "$big" >/dev/null 2>&1
 
 # The buttons: a strip that takes clicks and works the pane last in use.
 click() { r block call -s "$ses" -b "$bar" write "{\"data\":\"\\u001b[<0;$1;$2M\"}" >/dev/null 2>&1; }
-page_has() { n=0; while [ $n -lt 40 ]; do r capture -s "$ses" -b "$bar" 2>/dev/null | grep -q "$1" && return 0; sleep 0.25; n=$((n + 1)); done; r capture -s "$ses" -b "$bar"; return 1; }
-out=$(act voice_bar -s "$ses" -b "$blk")
+page_has() {
+  n=0
+  while [ $n -lt 40 ]; do
+    r capture -s "$ses" -b "$bar" 2>/dev/null | grep -q "$1" && return 0
+    sleep 0.25
+    n=$((n + 1))
+  done
+  r capture -s "$ses" -b "$bar"
+  return 1
+}
+# Wait up to $1 s until a word is in a pane, in capitals or not.
+hears() {
+  n=0
+  while [ $n -lt $(($1 * 4)) ]; do
+    r capture -s "$ses" -b "$2" | tr -d '\n' | grep -qi "$3" && return 0
+    sleep 0.25
+    n=$((n + 1))
+  done
+  return 1
+}
+out=$(act roar_bar -s "$ses" -b "$blk")
 bar=$(printf '%s' "$out" | sed -n 's/.*"block":"\([^"]*\)".*/\1/p')
 name="the buttons open"; expect page_has "Play"
 name="with room for everything"; expect page_has "Type a message"
@@ -132,18 +157,18 @@ other=$(r run -s "$ses" -b "$blk" --split=right --label other -- sh -c 'printf "
 sleep 1
 click 5 2
 name="click play: it reads the pane last in use"; expect label_is "$other" "▶ 1/*"
-act voice_stop -s "$ses" -b "$other" >/dev/null
+act roar_stop -s "$ses" -b "$other" >/dev/null
 r block close -s "$ses" "$other" >/dev/null 2>&1
-act voice_bar -s "$ses" -b "$blk" >/dev/null
-name="the buttons close"; expect test -z "$(r do -s "$ses" -e "for _, b in ipairs(rex.call('session.list_blocks', { session_id = '$ses' }).blocks) do if b.label == 'rex-voice' then return b.block_id end end" 2>/dev/null)"
+act roar_bar -s "$ses" -b "$blk" >/dev/null
+name="the buttons close"; expect test -z "$(label "$bar")"
 
 # The voice pane, in a tab of its own. It stays when the pane it was opened from closes.
 gone=$(r run -s "$ses" --label gone --focus=false -- sh -c 'printf "Soon gone.\n"; exec cat')
 sleep 1
-out=$(act voice_pane -s "$ses" -b "$gone")
+out=$(act roar -s "$ses" -b "$gone")
 bar=$(printf '%s' "$out" | sed -n 's/.*"block":"\([^"]*\)".*/\1/p')
 name="the voice pane opens"; expect page_has "Type a message"
-out=$(act voice_pane -s "$ses" -b "$gone")
+out=$(act roar -s "$ses" -b "$gone")
 name="only once"; expect has "$out" '"already":true'
 r block close -s "$ses" "$gone" >/dev/null 2>&1
 sleep 1
@@ -163,58 +188,63 @@ transcript="$tmp/claude/projects/$proj/t1.jsonl"
 printf '{"sessionId":"t1","cwd":"%s","status":"busy"}\n' "$tmp/proj" > "$tmp/claude/sessions/$pid.json"
 printf '{"type":"user","uuid":"u1","message":{"role":"user","content":"How do I check memory?"}}\n' > "$transcript"
 
-out=$(act voice_auto -s "$ses" -b "$agent")
+out=$(act roar_auto -s "$ses" -b "$agent")
 name="auto-read on"; expect has "$out" '"auto":true'
 sleep 3.5 # the watcher polls every 1.5 s; let it see "busy"
-printf '{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"Run top.\\n\\nThen sort by memory."}]}}\n' >> "$transcript"
+reply() { printf '{"type":"assistant","uuid":"%s","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$1" "$2"; }
+reply a1 'Run top.\n\nThen sort by memory.' >> "$transcript"
 printf '{"sessionId":"t1","cwd":"%s","status":"shell"}\n' "$tmp/proj" > "$tmp/claude/sessions/$pid.json"
 name="auto-read reads the new reply"; expect label_is "$agent" "▶ */[23] *" # 3 after the spoken "auto read on"
 
 # One that an older version left running is replaced.
-token="$tmp/xdg/rex-voice/watch.token"
+token="$tmp/xdg/roar/watch.token"
 before=$(cat "$token")
 printf '0.1.1-%s' "$before" > "$token"
-act voice_stop >/dev/null
-name="after an update the watcher is a new one"; expect test "$(cut -d- -f1 "$token")" = "$(printf %s "$before" | cut -d- -f1)"
+act roar_stop >/dev/null
+name="after an update the watcher is a new one"
+expect test "$(cut -d- -f1 "$token")" = "$(printf %s "$before" | cut -d- -f1)"
 
 # A reply with work before it, and what Claude Code writes after it as if you
 # had: the summary of a conversation it compacted. All since your message is read.
 {
   printf '{"type":"user","uuid":"u2","message":{"role":"user","content":"And the disk?"}}\n'
-  printf '{"type":"assistant","uuid":"a2","message":{"content":[{"type":"text","text":"Checking the disk."}]}}\n'
+  reply a2 'Checking the disk.'
   printf '{"type":"assistant","uuid":"a3","message":{"content":[{"type":"tool_use","id":"t","name":"Bash"}]}}\n'
-  printf '{"type":"user","uuid":"r1","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"80%%"}]}}\n'
-  printf '{"type":"assistant","uuid":"a4","message":{"content":[{"type":"text","text":"It is fine.\\n\\nFour fifths are full.\\n\\nNothing to do."}]}}\n'
-  printf '{"type":"user","uuid":"c1","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued."}}\n'
+  printf '{"type":"user","uuid":"r1","message":{"content":[%s]}}\n' \
+    '{"type":"tool_result","tool_use_id":"t","content":"80%"}'
+  reply a4 'It is fine.\n\nFour fifths are full.\n\nNothing to do.'
+  printf '{"type":"user","uuid":"c1","isCompactSummary":true,"message":{"role":"user","content":"%s"}}\n' \
+    'This session is being continued.'
 } >> "$transcript"
-out=$(act voice_read -s "$ses" -b "$agent")
+out=$(act roar_read -s "$ses" -b "$agent")
 name="a reply is read from the transcript"; expect has "$out" '"mode":"reply:claude"'
 name="all since your message"; expect has "$out" '"sections":4'
-name="and before that, the reply before"; out=$(act voice_earlier -s "$ses" -b "$agent"); expect has "$out" '"sections":2'
-name="and forward again"; out=$(act voice_later -s "$ses" -b "$agent"); expect has "$out" '"sections":4'
-act voice_stop >/dev/null
+out=$(act roar_earlier -s "$ses" -b "$agent")
+name="and before that, the reply before"; expect has "$out" '"sections":2'
+out=$(act roar_later -s "$ses" -b "$agent")
+name="and forward again"; expect has "$out" '"sections":4'
+act roar_stop >/dev/null
 
 # Another pane, from anywhere.
-printf '{"type":"assistant","uuid":"a5","message":{"content":[{"type":"text","text":"One more thing."}]}}\n' >> "$transcript"
-out=$(act voice_panes -s "$ses" -b "$blk" list=true)
+reply a5 'One more thing.' >> "$transcript"
+out=$(act roar_panes -s "$ses" -b "$blk" list=true)
 name="the list of agents has it, with something new"; expect has "$out" '"new":true'
 name="and says how that begins"; expect has "$out" '"text":"Onemorething."'
-out=$(act voice_panes -s "$ses" -b "$blk" pane="$agent" session="$ses")
+out=$(act roar_panes -s "$ses" -b "$blk" pane="$agent" session="$ses")
 name="picked, it's read"; expect has "$out" '"mode":"reply:claude"'
 name="and it shows on that pane"; expect label_is "$agent" "▶ *"
-out=$(act voice_panes -s "$ses" -b "$blk" list=true)
+out=$(act roar_panes -s "$ses" -b "$blk" list=true)
 name="then it isn't new any more"; expect has "$out" '"new":false'
-act voice_stop >/dev/null
+act roar_stop >/dev/null
 name="auto-read off stops the watcher"
-act voice_auto -s "$ses" -b "$agent" >/dev/null
-act voice_stop >/dev/null
+act roar_auto -s "$ses" -b "$agent" >/dev/null
+act roar_stop >/dev/null
 n=0
-while [ -f "$tmp/xdg/rex-voice/watch.alive" ] && [ $n -lt 20 ]; do sleep 0.25; n=$((n + 1)); done
-expect test ! -f "$tmp/xdg/rex-voice/watch.alive"
+while [ -f "$tmp/xdg/roar/watch.alive" ] && [ $n -lt 20 ]; do sleep 0.25; n=$((n + 1)); done
+expect test ! -f "$tmp/xdg/roar/watch.alive"
 
 # Talk: Talk records the mic while say speaks into the device, which the mic
 # hears; whisper's text should land in the pane, followed by Return.
-data=${XDG_DATA_HOME:-$HOME/.local/share}/rex-voice
 whisper_ready() {
   ls "$data/models"/ggml-*.bin >/dev/null 2>&1 &&
     { [ -x "$data/bin/whisper-cli" ] || command -v whisper-cli >/dev/null 2>&1; }
@@ -223,7 +253,7 @@ if whisper_ready; then
   talk=$(r run -s "$ses" --label talk --focus=false -- cat)
   sleep 1
   name="check says how Talk listens"
-  expect has "$(act voice_check -s "$ses" -b "$talk")" '"talk_from":"here"'
+  expect has "$(act roar_check -s "$ses" -b "$talk")" '"talk_from":"here"'
   (
     n=0
     while [ $n -lt 80 ]; do
@@ -236,7 +266,7 @@ if whisper_ready; then
     done
   ) &
   speaker=$!
-  out=$(act voice_talk -s "$ses" -b "$talk" seconds=6 enter=true)
+  out=$(act roar_talk -s "$ses" -b "$talk" seconds=6 enter=true)
   wait "$speaker"
   name="talk hears what was said"; expect has "$out" 'unittests'
   name="talk turns it into text here"; expect has "$out" '"how":"whisper"'
@@ -245,19 +275,19 @@ if whisper_ready; then
   name="talk gives the label back"; expect label_is "$talk" "talk"
 
   # Cut short, as when a phone locks: it cleans up after itself.
-  "$rex" --autostart=false do voice_talk -s "$ses" -b "$talk" seconds=30 >/dev/null 2>&1 &
+  "$rex" --autostart=false do roar_talk -s "$ses" -b "$talk" seconds=30 >/dev/null 2>&1 &
   cut=$!
   name="talk shows it's listening"; expect label_is "$talk" "*listening*"
   kill "$cut"; wait "$cut" 2>/dev/null
   name="a talk cut short gives the label back"; expect label_is "$talk" "talk"
-  name="and deletes the recording"; expect test ! -f "$tmp/xdg/rex-voice/talk/talk.wav"
+  name="and deletes the recording"; expect test ! -f "$tmp/xdg/roar/talk/talk.wav"
   sleep 7 # until its last news is gone
 
   # With the buttons, and for longer than the 30 seconds that Rex gives an
   # action and that whisper listens to at once. Every sentence has its number.
   pane=$(r run -s "$ses" --label long -- cat)
   sleep 1
-  out=$(act voice_bar -s "$ses" -b "$pane")
+  out=$(act roar_bar -s "$ses" -b "$pane")
   bar=$(printf '%s' "$out" | sed -n 's/.*"block":"\([^"]*\)".*/\1/p')
   strip
   name="the buttons open again"; expect page_has "▲"
@@ -272,8 +302,7 @@ if whisper_ready; then
     [[slnc 700]] Sentence nine is about a bicycle. [[slnc 1200]] Sentence ten is about the moon."
   name="the words show while you talk"; expect page_has "Sentence"
   click 28 2
-  n=0
-  while [ $n -lt 240 ] && ! r capture -s "$ses" -b "$pane" | tr -d '\n' | grep -qi "moon"; do sleep 0.25; n=$((n + 1)); done
+  hears 60 "$pane" moon
   long=$(r capture -s "$ses" -b "$pane" | tr -d '\n' | tr '[:upper:]' '[:lower:]')
   missing=
   for word in apples river winter music ocean horses coffee bread bicycle moon; do
@@ -287,21 +316,19 @@ if whisper_ready; then
   label_is "$pane" "*listening*" >/dev/null
   click 5 2
   name="cancel gives the label back"; expect label_is "$pane" "long"
-  name="and deletes the recording"; expect test ! -f "$tmp/xdg/rex-voice/talk/talk.wav"
+  name="and deletes the recording"; expect test ! -f "$tmp/xdg/roar/talk/talk.wav"
 
   # The key: once to start, once more to send.
   sleep 7
-  act voice_talk -s "$ses" -b "$pane" >/dev/null
+  act roar_talk -s "$ses" -b "$pane" >/dev/null
   say -a "$device" "This one is about a purple elephant."
-  act voice_talk -s "$ses" -b "$pane" >/dev/null
-  n=0
-  while [ $n -lt 120 ] && ! r capture -s "$ses" -b "$pane" | tr -d '\n' | grep -qi "elephant"; do sleep 0.25; n=$((n + 1)); done
-  name="the key starts and sends"; expect test "$n" -lt 120
+  act roar_talk -s "$ses" -b "$pane" >/dev/null
+  name="the key starts and sends"; expect hears 30 "$pane" elephant
 
   sleep 7
-  act voice_talk -s "$ses" -b "$pane" >/dev/null
-  name="stop cancels a talk"; act voice_stop -s "$ses" -b "$pane" >/dev/null; expect label_is "$pane" "long"
-  act voice_bar -s "$ses" -b "$pane" >/dev/null
+  act roar_talk -s "$ses" -b "$pane" >/dev/null
+  name="stop cancels a talk"; act roar_stop -s "$ses" -b "$pane" >/dev/null; expect label_is "$pane" "long"
+  act roar_bar -s "$ses" -b "$pane" >/dev/null
   heard=mic=true
 else
   heard=

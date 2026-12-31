@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- The window, on your phone or beside Rex. server.lua serves it and says what to play; this plays
+     it, shows the text, and takes what you say or type. The style and the scripts beside this file
+     go into it when it's served, see page.lua. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Roar</title>
+<link rel="icon" type="image/svg+xml" href="roar.svg">
+<style>
+  :root { --back: #0d1117; --text: #e6edf3; --blue: #58a6ff; --on-blue: #0d1117; --red: #ff7b72; --yellow: #d29922; --green: #3fb950; --purple: #bc8cff }
+  @media (prefers-color-scheme: light) {
+    :root { --back: #ffffff; --text: #1f2328; --blue: #0969da; --on-blue: #ffffff; --red: #cf222e; --yellow: #9a6700; --green: #1a7f37; --purple: #8250df }
+  }
+</style>
+<style id="theme">/*theme*/</style>
+<style>/*style*/</style>
+</head>
+<body>
+<header>
+  <button id="pane" aria-controls="panes" aria-expanded="false"><span>Roar</span><svg class="line" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+  <p id="state"></p>
+</header>
+<div id="list" hidden><ul id="panes"></ul></div>
+<div id="shade" hidden></div>
+<main>
+  <button id="older" hidden>Earlier</button>
+  <div id="chat"></div>
+  <div id="sent"></div>
+  <p id="you" class="you" hidden></p>
+  <ol id="text"></ol>
+  <p id="dots" class="dots" aria-label="Working" hidden><i></i><i></i><i></i></p>
+  <pre id="screen" hidden></pre>
+  <div id="asks" hidden><b>It waits for your answer</b><span></span><pre hidden></pre><ol></ol></div>
+  <p id="none"></p>
+</main>
+<footer>
+  <button id="end" aria-label="To the end" hidden><svg class="line" viewBox="0 0 24 24"><path d="M12 5v13.5M6 12.5l6 6 6-6"/></svg></button>
+  <button id="note" role="status" hidden></button>
+  <div id="player">
+    <div id="bar"><i></i></div>
+    <div id="deck">
+      <div><span id="where"></span></div>
+      <div>
+        <button id="prev" aria-label="Previous section"><svg viewBox="0 0 24 24"><path d="M6 6.5a1 1 0 0 1 2 0v11a1 1 0 0 1-2 0zM18 7v10a1 1 0 0 1-1.5.86L8.9 12.9a1 1 0 0 1 0-1.72l7.6-5A1 1 0 0 1 18 7z"/></svg></button>
+        <button id="play"></button>
+        <button id="next" aria-label="Next section"><svg viewBox="0 0 24 24"><path d="M16 6.5a1 1 0 0 1 2 0v11a1 1 0 0 1-2 0zM6 7v10a1 1 0 0 0 1.5.86l7.6-4.96a1 1 0 0 0 0-1.72l-7.6-5A1 1 0 0 0 6 7z"/></svg></button>
+      </div>
+      <div><button id="speed" class="chip" aria-label="Speed"></button><button id="auto" class="chip" role="switch" title="Read new replies by themselves">Auto</button></div>
+    </div>
+  </div>
+  <div id="keys" hidden></div>
+  <div id="say">
+    <p id="words" hidden></p>
+    <div id="with" hidden></div>
+    <button id="add" class="round" aria-label="Add a picture"><svg class="line" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></svg></button>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <textarea id="box" rows="1" placeholder="Type a message" aria-label="Message"></textarea>
+    <button id="cancel" class="round" aria-label="Cancel" hidden><svg class="line" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+    <canvas id="wave" hidden></canvas>
+    <span id="clock" hidden></span>
+    <button id="mic" class="round" aria-label="Talk"><svg class="line" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+    <button id="keep" class="round" aria-label="Put it in the box" hidden><svg class="line" viewBox="0 0 24 24"><path d="M5.5 12.5l4.5 4.5 8.5-9.5"/></svg></button>
+    <button id="send" class="round" aria-label="Send" hidden><svg class="line" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></svg></button>
+  </div>
+</footer>
+<div id="big" hidden></div>
+<script>/*script*/</script>
+</body>
+</html>

@@ -1,11 +1,11 @@
-// rex-voice-rec: records a Mac's microphone into a WAV file, for rex-voice's
+// roar-rec: records a Mac's microphone into a WAV file, for Roar's
 // Talk. scripts/get-whisper.sh builds it, and it needs nothing but macOS.
 //
-//   rex-voice-rec FILE SECONDS [MICROPHONE]
+//   roar-rec FILE SECONDS [MICROPHONE]
 //       Record until SIGINT, until SECONDS pass, or until the program that
 //       started this is gone. MICROPHONE is a name or the start of one; without
 //       it, the system's input.
-//   rex-voice-rec --list
+//   roar-rec --list
 //       Print the microphones' names, one per line.
 //
 // The file is 16 kHz mono 16-bit PCM, which is what whisper.cpp reads; macOS
@@ -111,7 +111,7 @@ static void on_audio(void *user, AudioQueueRef queue, AudioQueueBufferRef buffer
                      UInt32 packets, const AudioStreamPacketDescription *descriptions) {
   (void)user, (void)at, (void)packets, (void)descriptions;
   written += (UInt32)fwrite(buffer->mAudioData, 1, buffer->mAudioDataByteSize, out);
-  fflush(out); // rex-voice watches the file grow
+  fflush(out); // Roar watches the file grow
   if (!stopping) AudioQueueEnqueueBuffer(queue, buffer, 0, NULL);
 }
 
@@ -127,7 +127,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc < 3) {
-    fprintf(stderr, "usage: rex-voice-rec FILE SECONDS [MICROPHONE] | --list\n");
+    fprintf(stderr, "usage: roar-rec FILE SECONDS [MICROPHONE] | --list\n");
     return 2;
   }
   AudioStreamBasicDescription pcm = {
